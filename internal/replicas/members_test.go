@@ -260,3 +260,30 @@ func TestMembersDeleteGone(t *testing.T) {
 		t.Fatal("b live after its Lease was deleted")
 	}
 }
+
+// LiveNow lists again for a replica the last list did not have (one that
+// came since), so that its instance pods are not taken for a gone
+// replica's (#541); one never listed is not live.
+func TestLiveNow(t *testing.T) {
+	api := kubetest.NewSecrets(t)
+	c := &clock{t: time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)}
+	ma := member(api, "gw-a", c)
+	ctx := context.Background()
+	if err := ma.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := ma.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mb := member(api, "gw-b", c)
+	if err := mb.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ma.IsLive("gw-b") {
+		t.Fatal("a already knows b")
+	}
+	live := ma.LiveNow(ctx)
+	if !live("gw-b") || !live("gw-a") || live("gw-x") {
+		t.Errorf("b %v, a %v, x %v", live("gw-b"), live("gw-a"), live("gw-x"))
+	}
+}

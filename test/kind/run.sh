@@ -59,6 +59,13 @@ cleanup() {
 			echo "--- $pod: warnings" >&2
 			k -n "$NS" logs "$pod" -c gateway --tail=400 2>/dev/null | grep -E 'level=(WARN|ERROR)|"level":"(WARN|ERROR)"' | tail -20 >&2 || true
 		done
+		# The replicas a rolling update stopped: their logs, followed while
+		# they ran, are gone with their pods otherwise.
+		for f in "$work"/roll-*.log; do
+			[ -e "$f" ] || continue
+			echo "--- ${f##*/roll-} (stopped in the rolling update): warnings and the replicas' decisions" >&2
+			grep -E 'level=(WARN|ERROR)|"level":"(WARN|ERROR)"|msg="replicas:' "$f" | grep -v 'issuers\[0\]\|doctor: ' | tail -40 >&2 || true
+		done
 		if k -n agents get pod caller >/dev/null 2>&1; then
 			echo "--- the caller" >&2
 			k -n agents logs caller --tail=30 >&2 || true
@@ -505,6 +512,12 @@ calls() { k -n agents logs caller 2>/dev/null; }
 oks() { calls | grep -c '^ok ' || true; }
 some_ok() { [ "$(oks)" -ge 5 ]; }
 until_ok 60 some_ok || fail "the caller's calls before the update: $(calls | tail -5)"
+# Follow the replicas the update stops: on a failure, what they did is
+# in their logs, gone with their pods otherwise (#541).
+for pod in $(k -n "$NS" get pods -o name | grep '^pod/mcp-gateway-'); do
+	k -n "$NS" logs -f "$pod" -c gateway >"$work/roll-${pod#pod/}.log" 2>/dev/null &
+	pfs+=($!)
+done
 k -n "$NS" rollout restart deploy/mcp-gateway >/dev/null
 k -n "$NS" rollout status deploy/mcp-gateway --timeout=300s >/dev/null
 # Until the old replicas are gone too, and some calls after.

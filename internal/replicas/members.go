@@ -365,6 +365,30 @@ func (m *Members) known(name string) bool {
 	return ok
 }
 
+// LiveNow is IsLive for what cannot be taken back, such as deleting a
+// replica's instance pods (#541): a name not in the last list, most
+// likely a replica that came since (a rolling update's), makes it list
+// again first, once per LiveNow. If that list fails, a name it does not
+// know counts as live: nothing of it is deleted on a guess.
+func (m *Members) LiveNow(ctx context.Context) func(name string) bool {
+	listed, failed := false, false
+	return func(name string) bool {
+		if !m.known(name) {
+			if !listed {
+				listed = true
+				if err := m.refresh(ctx); err != nil {
+					failed = true
+					m.log().Warn("replicas: listing the replicas failed", "err", err)
+				}
+			}
+			if failed {
+				return true
+			}
+		}
+		return m.IsLive(name)
+	}
+}
+
 // IsLive reports whether the replica called name holds its Lease; this
 // replica always does.
 func (m *Members) IsLive(name string) bool {
