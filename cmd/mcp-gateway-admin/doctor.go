@@ -46,7 +46,8 @@ behind the gateway: the configuration and role data, the services and
 OPA, state files the service cannot read (left by running the gateway
 as root), servers that do not start (each registered server is started
 once, as for shared discovery), roles naming tools a server does not
-have, SELinux denials for the gateway and its servers, servers running
+have, SELinux denials for the gateway and its servers (AppArmor
+denials where AppArmor confines them, as on SLES 15), servers running
 as an account no polkit rule names, a snapper server no snapper config
 allows, users who may connect but hold no role, and approver groups in
 which approval mail finds nobody. A warning names
@@ -75,8 +76,8 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	defaultData := fs.String("default-policy-data", policydata.DefaultData, "the shipped default role data, in force while -policy-data's directory has none")
 	only := fs.String("server", "", "check only this server (start, roles)")
 	noStart := fs.Bool("no-start", false, "do not start the servers")
-	since := fs.Duration("since", 24*time.Hour, "how far back to look for SELinux denials (within the current boot)")
-	previousBoots := fs.Bool("previous-boots", false, "with -since, also count SELinux denials from before the current boot")
+	since := fs.Duration("since", 24*time.Hour, "how far back to look for SELinux or AppArmor denials (within the current boot)")
+	previousBoots := fs.Bool("previous-boots", false, "with -since, also count SELinux or AppArmor denials from before the current boot")
 	timeout := fs.Duration("timeout", 30*time.Second, "how long to wait for each server")
 	asJSON := fs.Bool("json", false, "print the results as JSON")
 	strict := fs.Bool("strict", false, "exit 3 if a check warned (and none failed)")
