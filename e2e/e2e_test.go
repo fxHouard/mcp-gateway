@@ -522,7 +522,13 @@ func TestEndToEnd(t *testing.T) {
 		if len(ids) == 0 {
 			t.Fatal("gateway audit records lack decision ids")
 		}
-		decisions := opaLogs.String()
+		// OPA writes its decision log on its own: wait for the ids, as for
+		// the gateway's records.
+		want := make([]string, len(ids))
+		for i, id := range ids {
+			want[i] = id[1]
+		}
+		decisions := opaLogs.waitContains(want...)
 		for _, id := range ids {
 			if !strings.Contains(decisions, id[1]) {
 				t.Errorf("OPA decision log lacks decision %s", id[1])
