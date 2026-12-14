@@ -63,6 +63,11 @@ type holding struct {
 	acquired *kube.MicroTime
 	used     time.Time
 	trans    int
+	// serving counts the requests of the principal this replica serves
+	// now (Serve): a drain or an idle release does not give the
+	// principal up under them. What a request leaves behind (a session
+	// an initialize opened) keeps it as Busy and Kept tell.
+	serving int
 }
 
 type foreign struct {
@@ -109,6 +114,39 @@ func (o *Owners) lease(key, version string, acquired *kube.MicroTime, trans int)
 // ErrNoOwner is returned when the principal's Lease cannot be read or
 // taken: the request is not served rather than served by two replicas.
 var ErrNoOwner = errors.New("replicas: no owner for the principal")
+
+// Serve is Owner for a request that is about to be served: when this
+// replica is the owner, the principal is counted as served here until
+// done is called, after the request, so that a drain does not give it
+// up between deciding where the request goes and the session the request
+// opens (#541). done is a no-op when another replica owns it.
+func (o *Owners) Serve(ctx context.Context, key string) (owner string, done func(), err error) {
+	noop := func() {}
+	for range 3 {
+		owner, err = o.Owner(ctx, key)
+		if err != nil || owner != o.Members.Name {
+			return owner, noop, err
+		}
+		o.mu.Lock()
+		h, ok := o.held[key]
+		if ok {
+			h.serving++
+		}
+		o.mu.Unlock()
+		if ok {
+			return owner, func() {
+				o.mu.Lock()
+				if h, ok := o.held[key]; ok && h.serving > 0 {
+					h.serving--
+					h.used = o.now()
+				}
+				o.mu.Unlock()
+			}, nil
+		}
+		// Given up between Owner and here: ask again.
+	}
+	return "", noop, ErrNoOwner
+}
 
 // Owner returns the replica that serves key: this one (Members.Name),
 // taking the principal's Lease if none holds it, or another. The use is
@@ -265,6 +303,9 @@ func (o *Owners) Drain(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
+		// What was used after this moment may have opened a session
+		// that the lists below do not show yet: kept until the next round.
+		at := o.now()
 		var busy map[string]bool
 		switch {
 		case o.Kept != nil:
@@ -275,11 +316,14 @@ func (o *Owners) Drain(ctx context.Context) {
 		o.mu.Lock()
 		idle := map[string]string{}
 		for k, h := range o.held {
-			if !busy[k] {
+			// Not while a request of it is served here: it may be the
+			// one that opens a session (#541).
+			if !busy[k] && h.serving == 0 && !h.used.After(at) {
 				idle[k] = h.version
+				delete(o.held, k)
 			}
 		}
-		left := len(o.held) - len(idle)
+		left := len(o.held)
 		o.mu.Unlock()
 		for k, v := range idle {
 			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -306,17 +350,25 @@ func (o *Owners) renew(ctx context.Context) {
 	now := o.now()
 	o.mu.Lock()
 	keys := make(map[string]holding, len(o.held))
+	idle := map[string]string{}
 	for k, h := range o.held {
+		if !busy[k] && h.serving == 0 && now.Sub(h.used) > o.Idle {
+			// Given up under the lock that Serve counts under: no
+			// request is served here for it from now on.
+			idle[k] = h.version
+			delete(o.held, k)
+			continue
+		}
 		keys[k] = *h
 	}
 	o.mu.Unlock()
+	for key, version := range idle {
+		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		o.release(rctx, key, version)
+		cancel()
+	}
 	for key, h := range keys {
 		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if !busy[key] && now.Sub(h.used) > o.Idle {
-			o.release(rctx, key, h.version)
-			cancel()
-			continue
-		}
 		var out kube.Lease
 		err := o.Client.Update(rctx, o.path(key), o.lease(key, h.version, h.acquired, h.trans), &out)
 		cancel()

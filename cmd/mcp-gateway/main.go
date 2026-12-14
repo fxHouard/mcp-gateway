@@ -786,7 +786,9 @@ func reapPods(ctx context.Context, log *slog.Logger, k *supervisor.Kubernetes, m
 	reap := func() {
 		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		gone, err := k.Reap(rctx, members.IsLive)
+		// A replica not in the last list is listed for before its pods
+		// go: a rolling update's new replica is one (#541).
+		gone, err := k.Reap(rctx, members.LiveNow(rctx))
 		switch {
 		case err != nil && ctx.Err() == nil:
 			log.Warn("kubernetes launcher: deleting the pods of replicas that are gone failed", "err", err)

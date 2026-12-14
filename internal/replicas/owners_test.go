@@ -290,3 +290,80 @@ func TestOwnerNewReplica(t *testing.T) {
 		t.Errorf("a holds %v", oa.Held())
 	}
 }
+
+// A principal whose request is being served here is not given up by a
+// drain, even with nothing kept (the request may open its session); once
+// served, it goes (#541).
+func TestDrainServing(t *testing.T) {
+	api := kubetest.NewSecrets(t)
+	c := &clock{t: time.Now()}
+	m := member(api, "gw-a", c)
+	ctx := context.Background()
+	if err := m.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	o := owners(api, m, c)
+	o.Kept = func() map[string]bool { return nil }
+	owner, done, err := o.Serve(ctx, "p")
+	if err != nil || owner != "gw-a" {
+		t.Fatalf("%q %v", owner, err)
+	}
+	drained := make(chan struct{})
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	go func() { o.Drain(dctx); close(drained) }()
+	time.Sleep(1500 * time.Millisecond)
+	if held := o.Held(); len(held) != 1 {
+		t.Fatalf("given up while served: %v", held)
+	}
+	done()
+	select {
+	case <-drained:
+	case <-time.After(4 * time.Second):
+		t.Fatal("not given up after the request")
+	}
+	if held := o.Held(); len(held) != 0 {
+		t.Errorf("still held: %v", held)
+	}
+	// Another replica's principal: done does nothing.
+	_, done2, _ := o.Serve(ctx, "q")
+	done2()
+	done2()
+}
+
+// A principal used after the drain looked at what is kept (a request that
+// opened a session the list did not show yet) stays for that round.
+func TestDrainUsedMeanwhile(t *testing.T) {
+	api := kubetest.NewSecrets(t)
+	c := &clock{t: time.Now()}
+	m := member(api, "gw-a", c)
+	ctx := context.Background()
+	if err := m.Join(ctx); err != nil {
+		t.Fatal(err)
+	}
+	o := owners(api, m, c)
+	if _, err := o.Owner(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	var rounds int
+	var heldInSecond []string
+	o.Kept = func() map[string]bool {
+		rounds++
+		switch rounds {
+		case 1:
+			// A request comes and goes while the list is made.
+			c.add(time.Millisecond)
+			_, done, _ := o.Serve(ctx, "p")
+			done()
+		case 2:
+			heldInSecond = o.Held()
+		}
+		return nil
+	}
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	o.Drain(dctx)
+	if len(heldInSecond) != 1 || len(o.Held()) != 0 || rounds < 2 {
+		t.Errorf("rounds %d, held in the second %v, at the end %v", rounds, heldInSecond, o.Held())
+	}
+}
