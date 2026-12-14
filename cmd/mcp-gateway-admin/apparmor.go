@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -120,4 +121,20 @@ func sortedNames[V any](m map[string]V) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// activeLSMs are the security modules the kernel runs, in its order
+// (/sys/kernel/security/lsm, readable by any user); nil if unknown.
+func activeLSMs() []string {
+	b, err := os.ReadFile("/sys/kernel/security/lsm")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range strings.Split(strings.TrimSpace(string(b)), ",") {
+		if m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }
