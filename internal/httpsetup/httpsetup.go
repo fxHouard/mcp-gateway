@@ -208,11 +208,19 @@ const ClockLeeway = time.Minute
 // a provider that does not know the client or its redirect URI refuses
 // it (most with 400), which otherwise shows only when an approver signs
 // in.
+// NoPageHint says how to set up the approval page, for a gateway
+// without one.
+const NoPageHint = "set it up: register a client at the identity provider, then mcp-gateway-admin setup http -client-id CLIENT -write (user guide, chapter 7)"
+
 func ApprovalPage(ctx context.Context, gw *config.Gateway, client *http.Client, root bool) doctor.Result {
 	r := doctor.Result{Check: "approval page"}
 	pg := gw.Approvals.Page
 	if !gw.PageEnabled() {
 		r.Status, r.Summary = doctor.Skip, "no approval page (approvals.page.client_id)"
+		if o := gw.PageOrigin(); o != "" {
+			r.Summary = "no approval page: " + o + "/approvals/ answers 404 (approvals.page.client_id)"
+		}
+		r.Details = []string{NoPageHint}
 		return r
 	}
 	redirect := gw.PageOrigin() + "/approvals/callback"

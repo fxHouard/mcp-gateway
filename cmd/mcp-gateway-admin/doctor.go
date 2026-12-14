@@ -1246,8 +1246,6 @@ func (d *doctorRun) identity() []doctor.Result {
 	var rs []doctor.Result
 	if d.gw.HTTP.Listen != "" {
 		rs = httpsetup.IdentityProvider(ctx, d.gw.HTTP, client)
-	}
-	if d.gw.PageEnabled() {
 		rs = append(rs, httpsetup.ApprovalPage(ctx, d.gw, client, d.root))
 	}
 	return append(rs, doctor.Webhooks(ctx, d.gw, client, d.root)...)
