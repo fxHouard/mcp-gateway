@@ -11,6 +11,156 @@ added by the pull request that makes the change. `tools/changelog show`
 prints them as the next release's section; a release writes them here.
 The sections below are released and stay as they are.
 
+## v2.2.1 — 2026-12-14
+
+Fixes and completions for SLES 15 SP7 with AppArmor, measured on SP7
+itself, and two fixes for rolling updates of several replicas in
+Kubernetes. Nothing changes on a host with SELinux (SLES 16, Leap 16).
+
+Upgrading from 2.2.0 on SLES 15 SP7:
+
+- **Turn Landlock on.** A default SP7 installation boots with
+  `security=apparmor`, which leaves Landlock out. Servers whose
+  definitions have `landlock`, among them the shipped `exec` and
+  `systemd`, then do not start. Replace it with
+  `lsm=lockdown,capability,landlock,apparmor,bpf` and reboot (user
+  guide, chapter 2). `mcp-gateway-admin doctor` names the line for your
+  host.
+- **Privileged servers need the gateway's profiles.** On a host with
+  AppArmor but without `mcp-gateway-apparmor`, they no longer start.
+  `supervisor.allow_unconfined_privileged: true` starts them as before,
+  as root in systemd's sandbox only.
+- **exec's commands need rules in the new form.** In 2.2.0 every
+  command failed with "operation not permitted". For the shipped
+  commands the update brings the rules; if you edited
+  `/etc/apparmor.d/local/mcp-server-exec`, the update keeps your copy:
+  change your rules to the stacked form (chapter 4, "Commands on SLES
+  15"). For commands of your own, `mcp-gateway-admin exec apparmor
+  --learn --write` writes theirs.
+- **Restart** `mcp-policy-render.service` and `mcp-gateway.service`
+  after the update, so that they run in their profiles.
+
+### Added
+
+- SLES 15 SP7: `mcp-gateway-admin doctor` checks AppArmor where the
+  gateway confines with it, in place of the SELinux checks:
+  - the profiles of the gateway, OPA, each server and the sign-in
+    helper, loaded and enforcing (`apparmor-profiles`,
+    `apparmor-profile`);
+  - a child profile for each exec command (`exec-profiles`);
+  - AppArmor's denials of these profiles in the audit log
+    (`apparmor-denials`).
+
+  The Landlock check names the server's profile there. Where the
+  gateway's Cockpit page is not installed, the doctor's hints no longer
+  point at Cockpit (#522).
+- SLES 15 SP7: `mcp-policy-render`, which renders the role data for OPA
+  as root, runs in an AppArmor profile of its own (`mcp-policy-render`,
+  in `mcp-gateway-apparmor`): the role data read, its rendering in
+  `/run/mcp-opa` written, the gateway's secrets and the bundle's signing
+  key denied, no network. The doctor checks that it is loaded. Restart
+  `mcp-policy-render.service` after the update to enter it (#525).
+- SLES 15 SP7: `mcp-gateway-admin profile` drafts AppArmor profiles
+  where AppArmor confines the servers. The server runs in a temporary
+  profile in complain mode (`mcp-server-prof-NAME`, a copy of its own
+  or the shipped abstractions); the profile in force is not touched.
+  From what complain mode logged it drafts:
+  - a new server's whole profile (`mcp-server-NAME`), or additions for
+    `/etc/apparmor.d/local/` to an existing one;
+  - for exec, a child profile for each command that has none;
+  - a definition naming the profile.
+
+  `--verify` runs in the server's own profile, enforcing, and fails on
+  a denial (#524).
+- `mcp-gateway-admin exec apparmor` writes the AppArmor rules exec's
+  commands need on SLES 15, from the command files: for each program
+  without a working rule, the stacked rule, a child profile and what
+  the server's profile must allow too, between generated lines in
+  `/etc/apparmor.d/local/mcp-server-exec` that each run writes anew.
+  `--learn` runs each read-only command once in complain mode and adds
+  what it did, which is how a shell script's needs are found; `--write`
+  writes the rules and reloads the profile. The doctor's `exec
+  profiles` hint names it (#561).
+
+### Changed
+
+- SLES 15 SP7: on a host with AppArmor whose gateway profiles are not
+  loaded (`mcp-gateway-apparmor` not installed), privileged servers no
+  longer start, as no profile would confine them: their start fails, and
+  the gateway's warning at start and the doctor say so. The new key
+  `supervisor.allow_unconfined_privileged: true` runs them as root in
+  systemd's sandbox only, as before. Hosts with SELinux, also with
+  SELinux turned off, are not affected (#523).
+
+### Fixed
+
+- Approval mail without a link to the approval page told approvers to
+  decide in Cockpit, also where the gateway's Cockpit page is not
+  installed, as on SLES 15, which has no Cockpit. It now names the
+  `mcp-gateway-admin approvals approve` line there (#531).
+- The hint agents see on tools that need an `oob` approval named
+  Cockpit, desktop notifications and mail, which are not the channels
+  of every host. It now says "out of band, by an approver outside this
+  session" (#532).
+- `mcp-gateway-admin doctor -h` and chapter 11 name AppArmor denials as
+  well: on SLES 15, `-since` and `-previous-boots` set their window (#546).
+- SLES 15 SP7: the instructions the command server (`exec`) gives
+  agents said its commands are confined by SELinux (`mcpsrv_exec_t`);
+  on SLES 15 they now name AppArmor (`mcp-server-exec`, a profile per
+  command). The text is filled in at build time (`EXEC_CONFINEMENT`)
+  (#521).
+- SLES 15: exec's commands ran into "fork/exec …: operation not
+  permitted". The server runs with `no_new_privs`, under which AppArmor
+  refused the plain `Cx -> child` transitions of
+  `local/mcp-server-exec`. Each command is now stacked on the server's
+  profile, `Pix -> &mcp-server-exec//<child>`, and the server's profile
+  allows what the shipped commands need too. If you edited
+  `/etc/apparmor.d/local/mcp-server-exec`, the update keeps your copy
+  (the shipped one is `.rpmnew`): change your rules likewise (chapter 4,
+  "Commands on SLES 15") and reload. The doctor now names rules that
+  fail under `no_new_privs`, and `profile` drafts stacked rules (#557).
+- Without `approvals.page.client_id`, the gateway answers `/approvals/`
+  and `/console/` with a 404 that says the approval page is not set up
+  and how to set it up, not a bare "404 page not found"; `setup http`
+  and the doctor show the approval page as skipped, with the same hint
+  (#552).
+- The approval page, opened under another host name than the origin of
+  `http.audience` (the machine's own name, an address), sends the
+  browser there before signing in. The sign-in failed after the identity
+  provider with "This sign-in is unknown, used or expired", as the login
+  cookie was set for the other name; that message now names the address
+  to open the page at (#555).
+- Kubernetes, several replicas: during a rolling update a call
+  sometimes failed:
+  - "backend unavailable": a replica deleted the instance pods of a new
+    replica it had not listed yet, as if that replica were gone. It now
+    lists the replicas again before it deletes another replica's pods.
+  - HTTP 404 for a session just opened: a draining replica gave its
+    principal up between accepting a request and the session the
+    request opened. A principal is now kept while a request of it is
+    served (#541).
+- SLES 15 SP7: the packages did not build on OBS, whose file list check
+  found no owner for `/etc/apparmor.d` (with `abstractions/` and
+  `local/`) and `/usr/libexec`. The build now requires
+  `apparmor-abstractions`, which owns the former, and the packages that
+  install into `/usr/libexec` own it on SLE 15, which has none. CI runs
+  the same check (`tools/check-dir-owners`) (#518).
+- SLES 15 SP7: a default installation boots with `security=apparmor`,
+  which leaves Landlock out of the modules the kernel runs. On a host
+  with AppArmor, servers whose definitions have `landlock` then do not
+  start, among them the shipped `exec` and `systemd`. Chapter 2 now says
+  how to turn Landlock on (`lsm=lockdown,capability,landlock,apparmor,bpf`
+  in place of `security=apparmor`, tested on SP7), and the doctor's
+  Landlock check names the `lsm=` line for the host's own list. It no
+  longer tells you to add Landlock to an `lsm=` parameter the command
+  line does not have. The docs also say that the SP7 kernel does not
+  mediate Unix sockets beyond their paths, nor D-Bus (#527).
+- The TLS check of `doctor`, `setup http` and the gateway's self-check
+  names the directory when the gateway cannot enter the one holding
+  `cert_file` or `key_file`: `chgrp mcp-gateway DIR && chmod 0750 DIR`
+  under `/etc/mcp-gateway`, else a move to `/etc/mcp-gateway/tls`. It
+  named only the file, which left the directory as it was (#548).
+
 ## v2.2.0 — 2026-12-10
 
 SLES 15 SP7, with AppArmor confining the gateway and its servers where
