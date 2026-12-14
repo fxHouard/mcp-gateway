@@ -15,7 +15,7 @@ func TestShippedExecProfiles(t *testing.T) {
 	if len(progs) < 7 {
 		t.Fatalf("%d commands in the examples: %+v", len(progs), progs)
 	}
-	var rules []string
+	var rules []doctor.ExecRule
 	for _, f := range []struct {
 		path  string
 		depth int

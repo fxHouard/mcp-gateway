@@ -1095,7 +1095,11 @@ start (`internal/lsm`) and uses the entry of a definition's
   `abstractions/mcp-server-no-gateway-etc` denies the gateway's
   configuration (every profile but `mcp-server-exec`'s, which reads its
   commands in `exec.d` and denies the rest itself).
-- **exec** runs each command in a child profile of its own (`Cx`),
+- **exec** runs each command in a child profile of its own, stacked on
+  `mcp-server-exec` (`Pix -> &mcp-server-exec//<child>`): the server
+  runs with `no_new_privs`, under which AppArmor refuses a plain
+  transition to a child (#557), so the command is confined by both and
+  the server's profile allows what it needs too. The profiles are
   defined beside the command's entry in `exec.d`, in
   `/etc/apparmor.d/local/mcp-server-exec`; a command without one is
   not executed (AppArmor denies the exec, and the server reports a
@@ -3560,8 +3564,10 @@ servers, the systemd server, the generic server, the HTTP connector and
 the sign-in helper ship in `mcp-gateway-apparmor`, loaded by the
 package; the gateway sets `AppArmorProfile=` on each instance's unit
 and starts no instance whose profile is not loaded. exec runs each
-command in a child profile of its own, which the administrator keeps
-beside the command's entry. Without MCS, instances of one server are
+command in a child profile of its own, stacked on the server's (its
+instances run with `no_new_privs`, under which AppArmor allows no other
+change of profile), which the administrator keeps beside the command's
+entry. Without MCS, instances of one server are
 kept apart by uid, sandbox and Landlock, and a definition with
 `landlock:` does not start without Landlock. The ports of servers that
 speak HTTP, which SELinux's port types bound, are checked by the
