@@ -42,7 +42,11 @@ func TestApprovalPageSignInCA(t *testing.T) {
 		srv := httptest.NewServer(pg.Handler())
 		defer srv.Close()
 		c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := c.Get(srv.URL + "/approvals/")
+		// As at the gateway's address (http.audience): elsewhere the page
+		// sends the browser there first.
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/approvals/", nil)
+		req.Host = "gw.example.com:9443"
+		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
