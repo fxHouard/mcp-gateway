@@ -20,7 +20,8 @@ import (
 // additions for local/<profile>. A new server runs in the shared
 // abstractions only, and the draft is its whole profile. The commands of
 // mcp-server-exec run in child profiles of their own: one it executes
-// without one gets a drafted child profile.
+// without one gets a drafted child profile, stacked on the server's
+// (#557).
 
 // AAProfile is the profile a run drafts.
 type AAProfile struct {
@@ -308,7 +309,7 @@ func (p AAProfile) Draft(records []AppArmorDenial) AADraft {
 			}
 			target = kids[prog]
 			if d.Operation == "exec" && d.Name == prog {
-				continue // the Cx rule moves it there
+				continue // the stacking rule runs it there
 			}
 		}
 		if h := target.add(d); h != "" && !slices.Contains(hints, h) {
@@ -331,9 +332,18 @@ func (p AAProfile) Draft(records []AppArmorDenial) AADraft {
 // exec's commands.
 func (p AAProfile) Profile(d AADraft) string {
 	var b strings.Builder
+	// Each command is stacked on the server's profile, as exec runs with
+	// no_new_privs (#557): its rules are also the server's, as a stacked
+	// command may do only what both profiles allow, then the rule that
+	// stacks the child, named in full, and the child.
 	children := func(indent string) {
 		for _, c := range d.Children {
-			fmt.Fprintf(&b, "\n%s%s Cx -> %s,\n%sprofile %s {\n%s  include <abstractions/base>\n", indent, c.Program, c.Name, indent, c.Name, indent)
+			fmt.Fprintf(&b, "\n%s# %s: stacked on %s, which must allow it too\n", indent, c.Program, p.Name)
+			for _, r := range c.Rules {
+				b.WriteString(indent + strings.TrimPrefix(r, "  ") + "\n")
+			}
+			fmt.Fprintf(&b, "%s%s Pix -> &%s//%s,\n%sprofile %s {\n%s  include <abstractions/base>\n",
+				indent, c.Program, p.Name, c.Name, indent, c.Name, indent)
 			for _, r := range c.Rules {
 				b.WriteString(indent + r + "\n")
 			}
@@ -417,4 +427,23 @@ func UnloadAAProfile(ctx context.Context, file string) error {
 		return fmt.Errorf("removing %s: %w\n%s", filepath.Base(file), err, out)
 	}
 	return nil
+}
+
+// LearnRules drafts the rules a run asks for of the profile top: what
+// the records of it and of its learning children (complain mode's
+// null- profiles, as ix runs them) show it did. For exec's commands,
+// learnt in a temporary profile of abstractions/base only (mcp-gateway-
+// admin exec apparmor -learn): the rules for the command's child profile
+// and, as it is stacked on the server's, for the server's too.
+func LearnRules(records []AppArmorDenial, top string) (rules, hints []string) {
+	rs := newRuleSet()
+	for _, d := range records {
+		if d.TopProfile() != top {
+			continue
+		}
+		if h := rs.add(d); h != "" && !slices.Contains(hints, h) {
+			hints = append(hints, h)
+		}
+	}
+	return rs.lines(), hints
 }

@@ -34,6 +34,19 @@ if ! zypper -n in --no-recommends $deps selinux-policy-targeted selinux-policy-d
 		{ tail -n 30 /tmp/zypper.log; die "installing dependencies failed"; }
 	echo "  selinux-policy $v, the devel package's version (the image had $had)"
 fi
+# Likewise rpm: the image's can be newer than the repositories'
+# rpm-build (Tumbleweed on 2026-12-14: rpm 4.20.1-12.2 in the image,
+# rpm-build 12.1 from the mirror; rpmbuild aborts on the mix). The
+# packages of rpm's source at rpm-build's version, then.
+rv=$(rpm -q --qf '%{version}-%{release}' rpm)
+bv=$(rpm -q --qf '%{version}-%{release}' rpm-build)
+if [ "$rv" != "$bv" ]; then
+	pkgs=$(rpm -qa --qf '%{name} %{sourcerpm}\n' | awk -v s="rpm-$rv.src.rpm" '$2 == s { print $1 "='"$bv"'" }' | sort -u)
+	# shellcheck disable=SC2086 # pkgs is a list of package=version
+	zypper -n in --no-recommends --oldpackage $pkgs >/tmp/zypper.log 2>&1 ||
+		{ tail -n 30 /tmp/zypper.log; die "installing rpm at rpm-build's version failed"; }
+	echo "  rpm $bv, rpm-build's version (the image had $rv)"
+fi
 if zypper -n in --no-recommends opa >/dev/null 2>&1; then
 	echo "  opa: distribution package"
 else

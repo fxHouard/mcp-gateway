@@ -116,7 +116,7 @@ func TestDraftCommands(t *testing.T) {
 		t.Errorf("child %+v", c)
 	}
 	local := p.Profile(d)
-	for _, w := range []string{"/etc/apparmor.d/local/mcp-server-exec", "\n/var/lib/x r,\n", "\n/usr/bin/id Cx -> id,\nprofile id {\n  include <abstractions/base>\n  /etc/group r,\n  /usr/bin/id mr,\n}\n"} {
+	for _, w := range []string{"/etc/apparmor.d/local/mcp-server-exec", "\n/var/lib/x r,\n", "\n/etc/group r,\n/usr/bin/id mr,\n/usr/bin/id Pix -> &mcp-server-exec//id,\nprofile id {\n  include <abstractions/base>\n  /etc/group r,\n  /usr/bin/id mr,\n}\n"} {
 		if !strings.Contains(local, w) {
 			t.Errorf("local additions lack %q:\n%s", w, local)
 		}
@@ -187,5 +187,22 @@ func TestAADraftsCompile(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s does not compile: %v\n%s\n%s", name, err, out, content)
 		}
+	}
+}
+
+// What a command did in its learning profile, a shell script's
+// children included, is its rules.
+func TestLearnRules(t *testing.T) {
+	const top = "mcp-exec-learn-1"
+	recs := []AppArmorDenial{
+		aa(top, `operation="open" class="file" profile="PROFILE" name="/proc/pressure/cpu" pid=1 comm="sh" requested_mask="r" denied_mask="r" fsuid=65534 ouid=0`),
+		aa(top, `operation="exec" class="file" profile="PROFILE" name="/usr/bin/cat" pid=1 comm="sh" requested_mask="x" denied_mask="x" fsuid=65534 ouid=0`),
+		aa(top+"//null-/usr/bin/cat", `operation="open" class="file" profile="PROFILE" name="/proc/pressure/memory" pid=2 comm="cat" requested_mask="r" denied_mask="r" fsuid=65534 ouid=0`),
+		aa("other", `operation="open" class="file" profile="PROFILE" name="/etc/shadow" pid=3 comm="x" requested_mask="r" denied_mask="r" fsuid=0 ouid=0`),
+	}
+	rules, hints := LearnRules(recs, top)
+	want := []string{"  /proc/pressure/cpu r,", "  /proc/pressure/memory r,", "  /usr/bin/cat ix,"}
+	if !slices.Equal(rules, want) || len(hints) != 0 {
+		t.Errorf("rules %q, hints %q", rules, hints)
 	}
 }

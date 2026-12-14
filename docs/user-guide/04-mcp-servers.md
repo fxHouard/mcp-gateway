@@ -260,7 +260,9 @@ be running. Instead, the server runs in a temporary profile
   profile is a copy of it. The draft, `local-mcp-server-NAME`, is what
   the run did beyond it, for `/etc/apparmor.d/local/mcp-server-NAME`.
 - **exec:** each command it ran without a child profile gets one in the
-  draft (`/usr/bin/id Cx -> id,` and `profile id { … }`). The child
+  draft, stacked as "Commands on SLES 15" below describes: what the
+  command did, for the server's profile and for the child, `/usr/bin/id
+  Pix -> &mcp-server-exec//id,` and `profile id { … }`. The child
   profiles it has enforce during the run, as before; what they refused
   is in the report's hints.
 
@@ -1502,11 +1504,31 @@ There is no shared fallback: a command without a child profile is not
 executed (AppArmor denies the exec, and the server reports a refused
 command); the other commands work. The file shipped with
 `mcp-gateway-apparmor` has the child profiles of the examples in
-`examples.yaml`; for a command you add, add a rule that moves its
-program into a child profile, and the profile, then reload:
+`examples.yaml`. For commands you add, let the gateway write theirs:
+
+```bash
+mcp-gateway-admin exec apparmor                  # prints the rules it would write
+mcp-gateway-admin exec apparmor --write          # writes and reloads them
+mcp-gateway-admin exec apparmor --learn --write  # runs each read-only command once to learn what it reads
+```
+
+It writes the rules between generated lines in
+`/etc/apparmor.d/local/mcp-server-exec`, anew on each run, from the
+command files: the program, its fixed path arguments, the program `env`
+runs. A shell script (`/usr/bin/sh -c "…"`) reads and runs what its
+`argv` does not show: `--learn` runs it once in complain mode as
+`nobody` (`--user`; `--arg NAME=VALUE` for placeholders) and adds what it
+did. Review the rules it wrote: they are what the command reached in
+that run. Chapter 11 has the details.
+
+By hand, a command needs its program, the rule that runs it in a child
+profile, and the profile, then a reload:
 
 ```text
-  /usr/bin/journalctl Cx -> unit-log,
+  /usr/bin/journalctl mr,
+  /var/log/journal/** r,
+  /run/log/journal/** r,
+  /usr/bin/journalctl Pix -> &mcp-server-exec//unit-log,
   profile unit-log {
     include <abstractions/base>
     /usr/bin/journalctl mr,
@@ -1514,6 +1536,20 @@ program into a child profile, and the profile, then reload:
     /run/log/journal/** r,
   }
 ```
+
+The form matters. The server runs with `no_new_privs`
+(`NoNewPrivileges=`, which Landlock requires anyway), under which
+AppArmor lets a command change profile only to one that keeps the
+server's: the command is *stacked* on `mcp-server-exec` and runs
+confined by both, so it may do only what both allow. Hence the rules
+outside the child profile, which give `mcp-server-exec` the program
+(`mr`) and what the command reads beyond `/etc` and the server's own
+`/proc` files. `Pix -> &mcp-server-exec//unit-log` names the child in
+full: no profile attaches to the program, so AppArmor keeps
+`mcp-server-exec` (the `i`) and stacks the child on it. A plain
+`Cx -> unit-log` is refused (`fork/exec …: operation not permitted`,
+`info="no new privs"` in the audit log), and `Cx -> &unit-log` is not
+found (`permission denied`, `info="profile transition not found"`).
 
 ```bash
 apparmor_parser -r /etc/apparmor.d/mcp-server-exec

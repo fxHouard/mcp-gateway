@@ -37,8 +37,8 @@ func (d *doctorRun) apparmor() []doctor.Result {
 // execRulesOf returns the exec rules of an AppArmor profile and of its
 // local/ additions (doctor.ExecRules). A file that is not there adds no
 // rule; one that cannot be read is an error.
-func execRulesOf(prof string) ([]string, error) {
-	var rules []string
+func execRulesOf(prof string) ([]doctor.ExecRule, error) {
+	var rules []doctor.ExecRule
 	for _, f := range []struct {
 		path  string
 		depth int
