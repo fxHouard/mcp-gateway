@@ -105,12 +105,39 @@ func TestExecRules(t *testing.T) {
 }
 `
 	got := ExecRules(text, 1)
-	want := []string{"/usr/{lib,libexec}/mcp-servers/mcp-server-exec", "/usr/bin/foo", "/usr/sbin/bar", "/opt/my tool"}
+	want := []ExecRule{{"/usr/{lib,libexec}/mcp-servers/mcp-server-exec", "mrix", ""}, {"/usr/bin/foo", "Px", "foo"},
+		{"/usr/sbin/bar", "Cx", "bar"}, {"/opt/my tool", "ix", ""}}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
 	if got := ExecRules(text, 0); got != nil {
 		t.Errorf("depth 0: %q", got)
+	}
+}
+
+// Which exec rules run a program under no_new_privs, as exec's commands
+// are (#557).
+func TestUnderNoNewPrivs(t *testing.T) {
+	for _, c := range []struct {
+		rule ExecRule
+		ok   bool
+		why  string
+	}{
+		{ExecRule{"/usr/bin/id", "Pix", "&mcp-server-exec//id"}, true, ""},
+		{ExecRule{"/usr/bin/id", "pix", "&mcp-server-exec//id"}, true, ""},
+		{ExecRule{"/usr/bin/id", "ix", ""}, true, ""},
+		{ExecRule{"/usr/bin/id", "mrix", ""}, true, ""},
+		{ExecRule{"/usr/bin/id", "Cx", "id"}, false, "no new privs"},
+		{ExecRule{"/usr/bin/id", "Px", "other"}, false, "no new privs"},
+		{ExecRule{"/usr/bin/id", "Cix", "id"}, false, "no new privs"},
+		{ExecRule{"/usr/bin/id", "Cx", "&id"}, false, "profile transition not found"},
+		{ExecRule{"/usr/bin/id", "Px", "&mcp-server-exec//id"}, false, "without i"},
+		{ExecRule{"/usr/bin/id", "Ux", ""}, false, "unconfined"},
+	} {
+		why := c.rule.UnderNoNewPrivs()
+		if (why == "") != c.ok || !strings.Contains(why, c.why) {
+			t.Errorf("%s: %q", c.rule, why)
+		}
 	}
 }
 
@@ -170,6 +197,18 @@ func TestExecProfiles(t *testing.T) {
 	if r.Status != Warn || !strings.HasPrefix(r.Summary, "2 of its 9 commands have no child profile in /etc/apparmor.d/local/mcp-server-exec") ||
 		r.Details[0] != "who (/usr/bin/id)" || r.Details[1] != "linked (/usr/local/bin/x, /opt/x)" {
 		t.Errorf("without: %+v", r)
+	}
+	// The rules before #557: plain child transitions, refused under
+	// no_new_privs.
+	old := []ExecRule{{"/usr/bin/uname", "Cx", "uname"}, {"/usr/bin/cat", "Cx", "&cat"}, {"/usr/bin/free", "ix", ""}}
+	progs := []ExecProgram{{"system_info", "/usr/bin/uname", "/usr/bin/uname"}, {"os_release", "/usr/bin/cat", "/usr/bin/cat"},
+		{"memory", "/usr/bin/free", "/usr/bin/free"}}
+	r = ExecProfiles("exec", "mcp-server-exec", progs, old, nil)
+	if r.Status != Warn || r.Summary != "2 of its 3 commands have a rule that fails under no_new_privs: AppArmor refuses them when they are called" ||
+		!strings.HasPrefix(r.Details[0], `system_info (/usr/bin/uname): "/usr/bin/uname Cx -> uname,": a transition`) ||
+		!strings.Contains(r.Details[1], "profile transition not found") ||
+		!strings.Contains(r.Details[3], `"/usr/bin/id Pix -> &mcp-server-exec//id,"`) {
+		t.Errorf("before #557: %+v", r)
 	}
 	if r := ExecProfiles("exec", "mcp-server-exec", nil, rules, nil); r.Status != OK {
 		t.Errorf("no commands: %+v", r)
