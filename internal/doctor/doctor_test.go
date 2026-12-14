@@ -748,3 +748,29 @@ func TestOwnApprovals(t *testing.T) {
 		t.Errorf("no control API: %+v", rs[0])
 	}
 }
+
+// The lsm= line that adds Landlock, as tested on SLES 15 SP7 (#527): after
+// the early modules, before the rest; the doctor's fix names it.
+func TestWithLandlock(t *testing.T) {
+	for in, want := range map[string]string{
+		"lockdown,capability,apparmor,bpf":          "lockdown,capability,landlock,apparmor,bpf",
+		"capability,yama,apparmor":                  "capability,landlock,yama,apparmor",
+		"apparmor":                                  "landlock,apparmor",
+		"lockdown,capability,landlock,apparmor,bpf": "",
+		"": "",
+	} {
+		var lsms []string
+		if in != "" {
+			lsms = strings.Split(in, ",")
+		}
+		if got := strings.Join(WithLandlock(lsms), ","); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	fs := map[string]*config.Backend{"fs": {Name: "fs", Landlock: &landlock.Rules{Read: []string{"/srv"}}}}
+	rs := Landlock(fs, LandlockKernel{Disabled: true, LSMs: []string{"lockdown", "capability", "apparmor", "bpf"}}, true, true)
+	if !strings.HasPrefix(rs[0].Details[0], "boot with lsm=lockdown,capability,landlock,apparmor,bpf, in place of security=") ||
+		!strings.Contains(rs[0].Details[0], "grub2-mkconfig") {
+		t.Errorf("%+v", rs[0])
+	}
+}
