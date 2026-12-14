@@ -1126,6 +1126,17 @@ What AppArmor does not give, and what takes its place:
   sign-in step): 80 and 443; for proxies also the ports of
   `squid_port_t` and `http_cache_port_t`; and `servers.http_ports` in
   `gateway.yaml`, which a definition cannot extend.
+- **Landlock is to be turned on.** The SLES 15 SP7 kernel builds it, but
+  a default installation boots with `security=apparmor`, which leaves
+  it out of the modules the kernel runs; `lsm=lockdown,capability,
+  landlock,apparmor,bpf` in its place runs both, with Landlock ABI 6
+  (measured on SP7, #527). Chapter 2 says how; the doctor names the
+  line for the host's list.
+- **No Unix socket or D-Bus mediation** in the SP7 kernel (no `unix` or
+  `dbus` feature) and in its dbus-daemon 1.12. Paths are still
+  mediated: a server cannot write, so not connect to, the gateway's
+  sockets. The systemd server's `dbus` rules are not enforced there:
+  polkit decides what it may do.
 - **No ioctl filtering.** `mcp-server-storage` is bounded to its
   capabilities, `/dev/sd*` and `/dev/nvme*` (and `DeviceAllow`), not to
   the ioctls it issues on them, as `mcpsrv_storage_t` is.
@@ -3582,7 +3593,7 @@ in definitions (whoever installs a definition would decide its network).
 *Open for review:* which of the other profile servers (zypp, snapper,
 podman, firewalld, suseconnect) follow, each with its profile; when
 `selinux_type` is removed (the next minor release, by the compatibility
-rule). Not yet done: the tests on SLES 15 SP7 itself (#526) and its minimums (#527).
+rule). Not yet done: the tests on SLES 15 SP7 itself (#526). Its minimums are measured (#527): cgroup2 only, systemd 254 with what the units use, Landlock ABI 6 once it is turned on (section 5.8.1).
 
 ## 10. Repository layout
 

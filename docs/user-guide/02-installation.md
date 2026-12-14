@@ -70,9 +70,32 @@ SLES 15 uses AppArmor, not SELinux. Its packages differ:
   `mcp-gateway-tests`.
 - `opa` is not in the SLES 15 repositories: install it from the OBS
   project that builds mcp-gateway, or build it (packaging/suse/README.md).
-- The kernel must have Landlock (`cat /sys/kernel/security/lsm`): on a
-  host with AppArmor, Landlock keeps the instances of a server apart, and
-  a definition with `landlock` does not start without it (chapter 4).
+- **Landlock must be turned on.** The SP7 kernel has it built in, but a
+  default installation boots with `security=apparmor`, which leaves it
+  out: `cat /sys/kernel/security/lsm` shows
+  `lockdown,capability,apparmor,bpf`. On a host with AppArmor, Landlock
+  keeps the instances of a server apart, and a definition with
+  `landlock` does not start without it (chapter 4), among them the
+  shipped `exec` and `systemd`. Replace `security=apparmor` with an
+  `lsm=` list that adds `landlock`, and reboot:
+
+  ```bash
+  sed -i 's/security=apparmor/lsm=lockdown,capability,landlock,apparmor,bpf/' /etc/default/grub
+  grub2-mkconfig -o /boot/grub2/grub.cfg
+  reboot
+  cat /sys/kernel/security/lsm     # lockdown,capability,landlock,apparmor,bpf
+  ```
+
+  AppArmor stays as it was. The SP7 kernel then offers Landlock ABI 6
+  (files, TCP ports, scoping). `mcp-gateway-admin doctor` names the
+  line for the host's own list when Landlock is missing from it.
+- The SP7 kernel's AppArmor does not mediate Unix sockets beyond their
+  paths, nor D-Bus (no `unix` or `dbus` feature in
+  `/sys/kernel/security/apparmor/features`, and dbus-daemon 1.12). A
+  server's profile still keeps it from the gateway's sockets, whose
+  paths it may not write. What the systemd server may do over D-Bus is
+  decided by polkit alone (chapter 13), not by its profile's `dbus`
+  rules.
 - systemd 254 does not name the unit to polkit when the gateway starts
   an instance, so `50-mcp-gateway-sle15.rules` lets the gateway's account
   make the requests of `org.freedesktop.systemd1.manage-units` that name

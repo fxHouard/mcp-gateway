@@ -766,10 +766,32 @@ func NetworkViews(backends map[string]*config.Backend) []Result {
 
 // LandlockKernel is what the kernel offers of Landlock: its ABI (0:
 // none), and without one whether the kernel has Landlock but does not
-// run it (not in its LSM list).
+// run it (not in its LSM list). LSMs is that list as the kernel runs it
+// (/sys/kernel/security/lsm), for the boot parameter that adds Landlock.
 type LandlockKernel struct {
 	ABI      int
 	Disabled bool
+	LSMs     []string
+}
+
+// earlyLSMs come first in the kernel's list, before the modules an lsm=
+// boot parameter orders.
+var earlyLSMs = []string{"lockdown", "capability"}
+
+// WithLandlock is the lsm= list that adds Landlock to the modules the
+// kernel runs: after the early ones, before the others, as on a SLES 15
+// SP7 host that boots with security=apparmor (lockdown,capability,
+// apparmor,bpf becomes lsm=lockdown,capability,landlock,apparmor,bpf;
+// tested there, #527). Nil when lsms is empty or has Landlock.
+func WithLandlock(lsms []string) []string {
+	if len(lsms) == 0 || slices.Contains(lsms, "landlock") {
+		return nil
+	}
+	i := 0
+	for i < len(lsms) && slices.Contains(earlyLSMs, lsms[i]) {
+		i++
+	}
+	return slices.Concat(lsms[:i:i], []string{"landlock"}, lsms[i:])
 }
 
 // unsupported are the restrictions of r that a kernel of ABI abi leaves
@@ -819,6 +841,11 @@ func Landlock(backends map[string]*config.Backend, k LandlockKernel, launcher, n
 	if k.Disabled {
 		missing = "Landlock is in the kernel but not in its LSM list"
 		fix = "add landlock to the kernel's lsm= boot parameter (cat /sys/kernel/security/lsm shows the list) and reboot"
+		if l := WithLandlock(k.LSMs); l != nil {
+			fix = "boot with lsm=" + strings.Join(l, ",") + ", in place of security= where the command line has it " +
+				"(on SUSE: GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub, then grub2-mkconfig -o /boot/grub2/grub.cfg), and reboot; " +
+				"cat /sys/kernel/security/lsm then names landlock (user guide, chapter 2)"
+		}
 	}
 	r := Result{Check: "landlock"}
 	why := "landlock: required"

@@ -325,7 +325,7 @@ func (d *doctorRun) run(configPath string) []doctor.Result {
 	// Where the gateway confines its instances with AppArmor, Landlock
 	// keeps them apart (D26), as the gateway's supervisor decides it.
 	needed := d.gw.Supervisor.Mode == "systemd" && supervisor.AppArmorConfines(d.gw.Supervisor.SELinux)
-	add(doctor.Landlock(d.selected(), doctor.LandlockKernel{ABI: abi, Disabled: disabled}, launcherErr == nil, needed)...)
+	add(doctor.Landlock(d.selected(), doctor.LandlockKernel{ABI: abi, Disabled: disabled, LSMs: activeLSMs()}, launcherErr == nil, needed)...)
 	add(doctor.Polkit(d.selected(), d.versions, nil)...)
 	add(doctor.Snapper(d.selected(), doctor.SnapperConfigsDir, userGroups)...)
 	if d.only == "" {
