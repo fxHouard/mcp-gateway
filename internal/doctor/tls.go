@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -53,8 +54,7 @@ func TLS(h config.HTTP, acct Account, fileType func(string) (string, error), now
 	for _, f := range []struct{ key, path string }{{"cert_file", h.CertFile}, {"key_file", h.KeyFile}} {
 		if err := readableBy(f.path, acct); err != nil {
 			return fail(fmt.Sprintf("%s %s: %v: the gateway cannot start its HTTP listener", f.key, f.path, err),
-				fmt.Sprintf("let %s read it, e.g. chgrp %s %s && chmod 0640 %s, and keep it under /etc/mcp-gateway",
-					acct.Name, acct.Name, f.path, f.path))
+				unreadableHint(err, f.path, acct.Name))
 		}
 		if fileType == nil {
 			continue
@@ -145,12 +145,45 @@ func readableBy(path string, acct Account) error {
 			return err
 		}
 		if !permits(di, acct, 1) {
-			return fmt.Errorf("%s cannot enter %s (%s)", acct.Name, dir, describe(di))
+			return &searchError{account: acct.Name, dir: dir, info: describe(di)}
 		}
 		if dir == "/" || dir == filepath.Dir(dir) {
 			return nil
 		}
 	}
+}
+
+// searchError is readableBy's error for a directory on the way to the
+// file that the account cannot enter.
+type searchError struct {
+	account, dir, info string
+}
+
+func (e *searchError) Error() string {
+	return fmt.Sprintf("%s cannot enter %s (%s)", e.account, e.dir, e.info)
+}
+
+// tlsDir is where the gateway's certificate and key go (user guide,
+// chapter 5).
+const tlsDir = "/etc/mcp-gateway/tls"
+
+// unreadableHint says how to let account read path, after readableBy
+// returned err: a directory it cannot enter is changed under
+// /etc/mcp-gateway, the files moved to tlsDir from anywhere else; a file
+// it cannot read gets its group. The owner stays root, so the gateway
+// cannot change them.
+func unreadableHint(err error, path, account string) string {
+	var se *searchError
+	if !errors.As(err, &se) {
+		return fmt.Sprintf("let %s read it, e.g. chgrp %s %s && chmod 0640 %s, and keep it under /etc/mcp-gateway",
+			account, account, path, path)
+	}
+	if se.dir == "/etc/mcp-gateway" || strings.HasPrefix(se.dir, "/etc/mcp-gateway/") {
+		return fmt.Sprintf("let %s enter the directory: chgrp %s %s && chmod 0750 %s",
+			account, account, se.dir, se.dir)
+	}
+	return fmt.Sprintf("put cert_file and key_file in %s instead: install -d -m0750 -o root -g %s %s, then install -m0640 -g %s each file there",
+		tlsDir, account, tlsDir, account)
 }
 
 // permits reports whether acct has bit (4 read, 1 execute/search) on fi.

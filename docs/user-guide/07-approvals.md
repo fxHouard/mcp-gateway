@@ -109,6 +109,10 @@ page (Cockpit).
 3. `mcp-gateway-admin doctor` checks it from then on (`approval page`,
    chapter 10).
 
+Until the page is set up, `/approvals/` and `/console/` answer 404 with
+a short text saying so and how to set it up, and `setup http` and the
+doctor show `approval page` as skipped with the same hint.
+
 The page is at the origin of `http.audience`, the address the identity
 provider sends approvers back to. Opened under another name for the
 same host (its own host name, an address), it first sends the browser
