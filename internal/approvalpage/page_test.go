@@ -586,11 +586,67 @@ func TestBearerTokenIsNoSession(t *testing.T) {
 	}
 }
 
+// Opened under another host than the origin of http.audience, the page
+// sends the browser to the origin before signing in, so that the login
+// cookie is set where the identity provider sends it back (#555).
+func TestSignInAtOrigin(t *testing.T) {
+	f := newFixture(t)
+	req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/approvals/a-1?x=1", nil)
+	req.Host = "sle15-sp7.example.com:8443"
+	resp, err := f.noRedirects().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != f.srv.URL+"/approvals/a-1?x=1" {
+		t.Errorf("another host: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if len(resp.Cookies()) != 0 {
+		t.Errorf("a cookie for the other host: %v", resp.Cookies())
+	}
+	// At the origin, the sign-in starts.
+	resp, err = f.noRedirects().Get(f.srv.URL + "/approvals/a-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), f.idp.srv.URL+"/authorize?") {
+		t.Errorf("at the origin: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestAtOrigin(t *testing.T) {
+	for _, c := range []struct {
+		origin, host string
+		want         bool
+	}{
+		{"https://gw.example.com:8443", "gw.example.com:8443", true},
+		{"https://gw.example.com:8443", "GW.Example.com:8443", true},
+		{"https://gw.example.com:8443", "gw.example.com:9443", false},
+		{"https://gw.example.com:8443", "sle15-sp7.example.com:8443", false},
+		{"https://gw.example.com", "gw.example.com", true},
+		{"https://gw.example.com", "gw.example.com:443", true},
+		{"https://gw.example.com:443", "gw.example.com", true},
+		{"https://[2001:db8::1]:8443", "[2001:db8::1]:8443", true},
+		{"https://[2001:db8::1]", "[2001:db8::1]", true},
+		{"https://[2001:db8::1]:8443", "192.0.2.1:8443", false},
+		{"", "anything", true},
+	} {
+		pg := &Page{Origin: c.origin}
+		r := httptest.NewRequest(http.MethodGet, "/approvals/", nil)
+		r.Host = c.host
+		if got := pg.atOrigin(r); got != c.want {
+			t.Errorf("Origin %q, Host %q: %v, want %v", c.origin, c.host, got, c.want)
+		}
+	}
+}
+
 func TestSignInFailures(t *testing.T) {
 	t.Run("unknown state", func(t *testing.T) {
 		f := newFixture(t)
 		code, body, _ := get(t, f.browser(t), f.srv.URL+"/approvals/callback?state=nope&code=x")
-		if code != http.StatusBadRequest || !strings.Contains(body, "unknown, used or expired") {
+		if code != http.StatusBadRequest || !strings.Contains(body, "unknown, used or expired") ||
+			!strings.Contains(body, "at "+f.srv.URL+"/approvals/") {
 			t.Errorf("%d %s", code, body)
 		}
 	})

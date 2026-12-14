@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -212,6 +213,30 @@ type metadata struct {
 	EndSessionEndpoint string `json:"end_session_endpoint"`
 }
 
+// atOrigin reports whether r came to the host and port of Origin (true
+// without an Origin to compare with). Host names compare without case,
+// and the scheme's default port counts as given.
+func (pg *Page) atOrigin(r *http.Request) bool {
+	u, err := url.Parse(pg.Origin)
+	if err != nil || u.Host == "" {
+		return true
+	}
+	return strings.EqualFold(hostPort(u.Host, u.Scheme), hostPort(r.Host, u.Scheme))
+}
+
+// hostPort returns host with the scheme's default port added where it
+// has none.
+func hostPort(host, scheme string) string {
+	if _, _, err := net.SplitHostPort(host); err == nil {
+		return host
+	}
+	port := "443"
+	if scheme == "http" {
+		port = "80"
+	}
+	return net.JoinHostPort(strings.Trim(host, "[]"), port)
+}
+
 // RedirectURI is where the identity provider sends approvers back.
 func (pg *Page) RedirectURI() string { return pg.Origin + "/approvals/callback" }
 
@@ -328,7 +353,17 @@ func (pg *Page) signedIn(w http.ResponseWriter, r *http.Request) *session {
 
 // startLogin sends the browser to the identity provider's authorization
 // endpoint, to come back to next (a path of the page).
+//
+// Opened under another host than the origin of http.audience (the
+// machine's own name, an address), it first sends the browser to the
+// same path at the origin: the login cookie must be set where the
+// identity provider sends the browser back to (RedirectURI). The target
+// is always Origin, never taken from the request.
 func (pg *Page) startLogin(w http.ResponseWriter, r *http.Request, next string) {
+	if !pg.atOrigin(r) {
+		http.Redirect(w, r, pg.Origin+r.URL.RequestURI(), http.StatusFound)
+		return
+	}
 	md, err := pg.metadata(r.Context())
 	if err != nil {
 		pg.Log.Warn("approval page: identity provider", "err", err)
@@ -391,7 +426,8 @@ func (pg *Page) callback(w http.ResponseWriter, r *http.Request) {
 		l, ok = pg.open(c.Value)
 	}
 	if !ok || pg.now().Sub(time.Unix(l.Created, 0)) > loginTTL {
-		pg.page(w, http.StatusBadRequest, "Sign-in failed", "This sign-in is unknown, used or expired, or was started in another browser. "+again, nil)
+		pg.page(w, http.StatusBadRequest, "Sign-in failed", "This sign-in is unknown, used or expired, or was started in another browser. "+
+			"Open the approval page again at "+pg.Origin+"/approvals/ to sign in.", nil)
 		return
 	}
 	if q.Get("state") == "" || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(l.State)) != 1 {
