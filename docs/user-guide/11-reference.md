@@ -149,9 +149,9 @@ usage errors, 0 otherwise.
 | `--default-policy-data FILE` | the shipped default role data (default: `/usr/share/mcp-gateway/rbac/data.yaml`) |
 | `--rendered-policy DIR` | the role data as OPA loads it, compared with the file in force (default: `/run/mcp-opa/rbac`) |
 | `--shipped-policy DIR` | shipped policy with the roles of the server setups (default: `/usr/share/mcp-gateway/policy`; empty: none) |
-| `--server NAME` | check only this server: whether it starts and what its roles name, the SELinux denials of its domain, its type and program label (with its helpers), polkit and snapper for it; the configuration and the role data only when they fail, and none of the gateway's own checks (services, state files, policy, TLS, firewall, principals) |
+| `--server NAME` | check only this server: whether it starts and what its roles name, the SELinux denials of its domain, its type and program label (with its helpers), or on an AppArmor host its profile, its exec commands' child profiles and the denials in its profile, polkit and snapper for it; the configuration and the role data only when they fail, and none of the gateway's own checks (services, state files, policy, TLS, firewall, principals) |
 | `--no-start` | do not start the servers |
-| `--since DURATION` | how far back to look for SELinux denials (default `24h`), within the current boot |
+| `--since DURATION` | how far back to look for SELinux or AppArmor denials (default `24h`), within the current boot |
 | `--previous-boots` | with `--since`, also count denials from before the current boot |
 | `--timeout DURATION` | how long to wait for each server (default `30s`) |
 | `--json` | print the results as JSON (below) |
