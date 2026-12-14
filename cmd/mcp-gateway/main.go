@@ -14,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -915,31 +916,32 @@ func serveHTTP(log *slog.Logger, cfg config.HTTP, tokens *authn.OAuth, certs *ce
 		return nil, err
 	}
 	tlsConfig.GetCertificate = certs.getCertificate
-	var handler http.Handler = h
-	if signIns != nil || page != nil || hooks != nil {
-		mux := http.NewServeMux()
-		if signIns != nil {
-			// The sign-in callback and client metadata, beside MCP.
-			mux.Handle("/oauth/", signIns.Handler())
-		}
-		if page != nil {
-			// The approval page, beside MCP; it validates ID tokens with
-			// the key set the listener validates access tokens with.
-			page.Tokens = tokens
-			ph := page.Handler()
-			mux.Handle("/approvals/", ph)
-			if page.Control != nil {
-				// The console's API, signed in as on the page.
-				mux.Handle("/console/", ph)
-			}
-		}
-		if hooks != nil {
-			// The webhooks' signed callbacks.
-			mux.Handle("/approvals/webhook/", hooks.Handler())
-		}
-		mux.Handle("/", h)
-		handler = mux
+	mux := http.NewServeMux()
+	if signIns != nil {
+		// The sign-in callback and client metadata, beside MCP.
+		mux.Handle("/oauth/", signIns.Handler())
 	}
+	if page != nil {
+		// The approval page, beside MCP; it validates ID tokens with
+		// the key set the listener validates access tokens with.
+		page.Tokens = tokens
+		ph := page.Handler()
+		mux.Handle("/approvals/", ph)
+		if page.Control != nil {
+			// The console's API, signed in as on the page.
+			mux.Handle("/console/", ph)
+		}
+	} else {
+		// Without the page, its paths say so rather than a bare 404.
+		mux.HandleFunc("/approvals/", noApprovalPage)
+		mux.HandleFunc("/console/", noApprovalPage)
+	}
+	if hooks != nil {
+		// The webhooks' signed callbacks.
+		mux.Handle("/approvals/webhook/", hooks.Handler())
+	}
+	mux.Handle("/", h)
+	handler := http.Handler(mux)
 	stopPeer := func() {}
 	if fwd != nil {
 		// Several replicas: a principal's requests go to the replica that
@@ -1000,6 +1002,26 @@ func authorizationServers(cfg config.HTTP) []string {
 
 // newApprovalPage sets up the gateway's approval page (approvals.page),
 // or returns nil without one. The client secret is read once, at start.
+// noApprovalPage answers the approval page's paths on a gateway without
+// the page (approvals.page.client_id): 404, with what sets it up.
+func noApprovalPage(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = io.WriteString(w, noApprovalPageText)
+}
+
+// noApprovalPageText is noApprovalPage's answer.
+const noApprovalPageText = `This gateway has no approval page.
+
+Its administrator sets it up with approvals.page.client_id: register a
+client at the identity provider, then run
+mcp-gateway-admin setup http -client-id CLIENT -write
+and restart mcp-gateway.service (user guide, chapter 7).
+Until then, approvers decide with mcp-gateway-admin approvals on the
+gateway's host, or in Cockpit where it is installed.
+`
+
 func newApprovalPage(log *slog.Logger, gw *config.Gateway, b *broker.Broker, auditLog *audit.Logger) (*approvalpage.Page, error) {
 	pc := gw.Approvals.Page
 	if !gw.PageEnabled() {

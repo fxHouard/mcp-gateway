@@ -109,6 +109,10 @@ page (Cockpit).
 3. `mcp-gateway-admin doctor` checks it from then on (`approval page`,
    chapter 10).
 
+Until the page is set up, `/approvals/` and `/console/` answer 404 with
+a short text saying so and how to set it up, and `setup http` and the
+doctor show `approval page` as skipped with the same hint.
+
 The page looks like the gateway's Cockpit page: the same colors, light
 or dark as the browser prefers, cards, tables and buttons. As
 Cockpit's login page does, it shows the system's logo from Cockpit's
