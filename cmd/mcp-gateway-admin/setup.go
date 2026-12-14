@@ -148,11 +148,9 @@ func runSetupHTTP(args []string, stdout, stderr io.Writer) int {
 	}
 	rs = append(rs, c.dropInResult(cur, h, curPage, page, *write))
 	rs = append(rs, httpsetup.IdentityProvider(ctx, h, client)...)
-	if page.ClientID != "" {
-		gw := &config.Gateway{HTTP: h}
-		gw.Approvals.Page = page
-		rs = append(rs, httpsetup.ApprovalPage(ctx, gw, client, root))
-	}
+	gw := &config.Gateway{HTTP: h}
+	gw.Approvals.Page = page
+	rs = append(rs, httpsetup.ApprovalPage(ctx, gw, client, root))
 	rs = append(rs, setupTLS(h, root)...)
 	rs = append(rs, setupPorts(h, root)...)
 	rs = append(rs, setupFirewall(h, root)...)

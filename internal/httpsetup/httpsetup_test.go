@@ -365,7 +365,8 @@ func TestApprovalPage(t *testing.T) {
 	defer srv.Close()
 	gw := &config.Gateway{HTTP: config.HTTP{Listen: ":9443", Issuer: srv.URL, Audience: "https://gw.example.com:9443/mcp"}}
 	ctx := context.Background()
-	if r := ApprovalPage(ctx, gw, srv.Client(), true); r.Status != doctor.Skip {
+	if r := ApprovalPage(ctx, gw, srv.Client(), true); r.Status != doctor.Skip ||
+		!strings.Contains(r.Summary, "https://gw.example.com:9443/approvals/ answers 404") || r.Details[0] != NoPageHint {
 		t.Errorf("no page: %+v", r)
 	}
 	gw.Approvals.Page.ClientID = "approvals"
