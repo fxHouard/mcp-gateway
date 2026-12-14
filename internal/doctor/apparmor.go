@@ -130,8 +130,8 @@ type ExecProgram struct {
 // (audit, owner, allow; deny rules are not). AppArmor takes the
 // permissions before the path too.
 var (
-	execRuleAfter  = regexp.MustCompile(`^\s*(?:audit\s+)?(?:allow\s+)?(?:owner\s+)?(?:file\s+)?(/\S+|"/[^"]+")\s+([a-zA-Z]*[xX][a-zA-Z]*)\s*(?:->\s*\S+\s*)?,`)
-	execRuleBefore = regexp.MustCompile(`^\s*(?:audit\s+)?(?:allow\s+)?(?:owner\s+)?(?:file\s+)?([a-zA-Z]*[xX][a-zA-Z]*)\s+(/\S+|"/[^"]+")\s*(?:->\s*\S+\s*)?,`)
+	execRuleAfter  = regexp.MustCompile(`^\s*(?:audit\s+)?(?:allow\s+)?(?:owner\s+)?(?:file\s+)?(/\S+|"/[^"]+")\s+([a-zA-Z]*[xX][a-zA-Z]*)\s*(?:->\s*(\S+)\s*)?,`)
+	execRuleBefore = regexp.MustCompile(`^\s*(?:audit\s+)?(?:allow\s+)?(?:owner\s+)?(?:file\s+)?([a-zA-Z]*[xX][a-zA-Z]*)\s+(/\S+|"/[^"]+")\s*(?:->\s*(\S+)\s*)?,`)
 )
 
 // ExecRules returns the paths (AppArmor globs) that the rules of a
@@ -140,8 +140,8 @@ var (
 // local/ additions, which it includes there. Rules deeper down are child
 // profiles' own; the rule that moves a command into its child profile is
 // the parent's.
-func ExecRules(text string, depth int) []string {
-	var out []string
+func ExecRules(text string, depth int) []ExecRule {
+	var out []ExecRule
 	level := 0
 	sc := bufio.NewScanner(strings.NewReader(text))
 	for sc.Scan() {
@@ -151,17 +151,62 @@ func ExecRules(text string, depth int) []string {
 		if at != depth {
 			continue
 		}
-		var path string
+		var r ExecRule
 		if m := execRuleAfter.FindStringSubmatch(line); m != nil && validPerms(m[2]) {
-			path = m[1]
+			r = ExecRule{Path: m[1], Perms: m[2], Target: m[3]}
 		} else if m := execRuleBefore.FindStringSubmatch(line); m != nil && validPerms(m[1]) {
-			path = m[2]
+			r = ExecRule{Path: m[2], Perms: m[1], Target: m[3]}
 		}
-		if path != "" {
-			out = append(out, strings.Trim(path, `"`))
+		if r.Path != "" {
+			r.Path = strings.Trim(r.Path, `"`)
+			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// ExecRule is a rule that lets a profile execute a path: its
+// permissions (Cx, Pix, mrix, ...) and its target after "->", if any.
+type ExecRule struct {
+	Path, Perms, Target string
+}
+
+func (r ExecRule) String() string {
+	if r.Target != "" {
+		return r.Path + " " + r.Perms + " -> " + r.Target
+	}
+	return r.Path + " " + r.Perms
+}
+
+// UnderNoNewPrivs says why the rule cannot run its program in a process
+// with no_new_privs, as exec's commands are (NoNewPrivileges=, and
+// Landlock requires it), or "" if it can (#557). AppArmor lets such a
+// process change profile only to one that still contains its own: the
+// program may run in the profile itself (ix), or stacked on it,
+// "Pix -> &<profile>//<child>" (no profile attaches to the program, so
+// the kernel keeps the profile, i, and stacks the child named in full).
+// A plain transition (Px, Cx) is refused with EPERM ("no new privs"),
+// unconfined (Ux) too, and "Cx -> &child" is looked up as a child named
+// "<profile>//&child", which there is none of ("profile transition not
+// found").
+func (r ExecRule) UnderNoNewPrivs() string {
+	transition := strings.ContainsAny(r.Perms, "pPcCuU")
+	inherit := strings.ContainsRune(r.Perms, 'i')
+	switch {
+	case !transition && inherit:
+		return ""
+	case strings.HasPrefix(r.Target, "&") && strings.ContainsAny(r.Perms, "pP") && inherit:
+		return ""
+	case strings.HasPrefix(r.Target, "&") && strings.ContainsAny(r.Perms, "cC"):
+		return "a stacked child with C is looked up as a child named \"&...\" (\"profile transition not found\")"
+	case strings.HasPrefix(r.Target, "&") && strings.ContainsAny(r.Perms, "pP"):
+		return "without i, no profile to stack on is found (\"profile transition not found\")"
+	case strings.ContainsAny(r.Perms, "uU"):
+		return "unconfined is refused under no_new_privs (\"no new privs\")"
+	case transition:
+		return "a transition to another profile is refused under no_new_privs (\"no new privs\")"
+	}
+	return "no exec mode that runs it"
 }
 
 // validPerms reports whether s is a set of AppArmor file permissions
@@ -237,11 +282,11 @@ func globRegexp(glob string) (*regexp.Regexp, error) {
 // ExecProfiles checks that each command of the exec server name, whose
 // profile is profileName, has a rule in the profile (rules: ExecRules of
 // it and its local additions) that lets it execute the command's
-// program, which puts the command into a child profile of its own. A
-// command without one is refused when it is called (AppArmor denies the
-// exec); the server runs. readErr is set when the profile could not be
-// read.
-func ExecProfiles(name, profileName string, programs []ExecProgram, rules []string, readErr error) Result {
+// program in a child profile of its own, in a form that works under
+// no_new_privs (ExecRule.UnderNoNewPrivs). A command without one is
+// refused when it is called (AppArmor denies the exec); the server runs.
+// readErr is set when the profile could not be read.
+func ExecProfiles(name, profileName string, programs []ExecProgram, rules []ExecRule, readErr error) Result {
 	r := Result{Check: "exec profiles " + name}
 	local := AppArmorDir + "/local/" + profileName
 	if readErr != nil {
@@ -252,35 +297,58 @@ func ExecProfiles(name, profileName string, programs []ExecProgram, rules []stri
 		r.Status, r.Summary = OK, "no commands in its command files"
 		return r
 	}
-	var res []*regexp.Regexp
-	for _, g := range rules {
-		if re, err := globRegexp(g); err == nil {
-			res = append(res, re)
+	type compiled struct {
+		re   *regexp.Regexp
+		rule ExecRule
+	}
+	var res []compiled
+	for _, rule := range rules {
+		if re, err := globRegexp(rule.Path); err == nil {
+			res = append(res, compiled{re, rule})
 		}
 	}
-	matches := func(p string) bool {
-		return slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(p) })
-	}
-	var without []string
-	for _, p := range programs {
-		if !matches(p.Program) && !matches(p.Resolved) {
-			s := p.Command + " (" + p.Program
-			if p.Resolved != p.Program {
-				s += ", " + p.Resolved
+	matching := func(p ExecProgram) []ExecRule {
+		var out []ExecRule
+		for _, c := range res {
+			if c.re.MatchString(p.Program) || c.re.MatchString(p.Resolved) {
+				out = append(out, c.rule)
 			}
-			without = append(without, s+")")
+		}
+		return out
+	}
+	var without, failing []string
+	for _, p := range programs {
+		s := p.Command + " (" + p.Program
+		if p.Resolved != p.Program {
+			s += ", " + p.Resolved
+		}
+		s += ")"
+		ms := matching(p)
+		if len(ms) == 0 {
+			without = append(without, s)
+			continue
+		}
+		if !slices.ContainsFunc(ms, func(r ExecRule) bool { return r.UnderNoNewPrivs() == "" }) {
+			failing = append(failing, s+": \""+ms[0].String()+",\": "+ms[0].UnderNoNewPrivs())
 		}
 	}
-	if len(without) == 0 {
+	if len(without) == 0 && len(failing) == 0 {
 		r.Status, r.Summary = OK, fmt.Sprintf("each of its %d commands runs in a child profile", len(programs))
 		return r
 	}
 	r.Status = Warn
-	r.Summary = fmt.Sprintf("%d of its %d commands have no child profile in %s: AppArmor refuses them when they are called",
-		len(without), len(programs), local)
-	r.Details = append(capped(without),
-		"for each, add a rule that runs its program in a child profile, and the profile, to "+local+
-			" (\"/usr/bin/id Cx -> id,\" and \"profile id { ... }\"; the file shows the shipped commands'),",
+	var parts []string
+	if len(without) > 0 {
+		parts = append(parts, fmt.Sprintf("%d of its %d commands have no child profile in %s", len(without), len(programs), local))
+	}
+	if len(failing) > 0 {
+		parts = append(parts, fmt.Sprintf("%d of its %d commands have a rule that fails under no_new_privs", len(failing), len(programs)))
+	}
+	r.Summary = strings.Join(parts, ", ") + ": AppArmor refuses them when they are called"
+	r.Details = append(capped(without), capped(failing)...)
+	r.Details = append(r.Details,
+		"for each, add to "+local+" the program, stacked in a child profile of its own, and the profile:",
+		"\"/usr/bin/id mr,\", \"/usr/bin/id Pix -> &"+profileName+"//id,\" and \"profile id { ... }\", with what the command reads in both (the file shows the shipped commands'),",
 		"then reload the server's profile: apparmor_parser -r "+AppArmorDir+"/"+profileName+" (user guide, chapter 4)")
 	return r
 }

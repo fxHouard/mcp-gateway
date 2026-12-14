@@ -60,6 +60,8 @@ roles:
     permissions:
       - {server: fs, tool: list_*}
       - {server: fs, tool: read_*}
+      - {server: exec, tool: system_info}
+      - {server: exec, tool: os_release}
 bindings:
   users:
     alice: [tester]
@@ -133,6 +135,27 @@ check "and names that command only" \
 	jq -e '[.[] | select(.id == "exec-profiles")][0].details[0] == "who (/usr/bin/id)"' /tmp/doctor.json
 check "the doctor runs no SELinux checks" \
 	jq -e '[.[] | select(.id | startswith("selinux"))] | length == 0' /tmp/doctor.json
+check "the doctor finds the shipped commands' rules work under no_new_privs" \
+	jq -e '[.[] | select(.id == "exec-profiles")][0].summary | contains("no_new_privs") | not' /tmp/doctor.json
+
+# alice runs exec's commands (#557): the server runs with no_new_privs,
+# and each command, stacked on its profile, in its child profile; a
+# plain child transition fails there ("no new privs"), a stacked one
+# named wrongly too ("profile transition not found").
+{
+	req '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"sle15-test","version":"1"}}}' \
+		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"system_info","arguments":{}}}' \
+		'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"os_release","arguments":{}}}'
+	sleep 15
+} | runuser -u alice -- mcp-connect --server exec >/tmp/exec.out 2>&1 &
+client=$!
+check "system_info runs uname under the shipped profile" eventually 15 grep -q '"id":2.*Linux' /tmp/exec.out
+check "os_release reads /etc/os-release through both profiles" eventually 15 grep -q '"id":3.*SUSE' /tmp/exec.out
+check "no exec of a command was refused" \
+	bash -c '! dmesg | grep "apparmor=\"DENIED\"" | grep "operation=\"exec\"" | grep -q "mcp-server-exec"'
+wait "$client"
+cat /tmp/exec.out >&2
 
 # Profiling a new server with AppArmor (#524): a copy of the file server
 # under another name, which has no profile of its own. The run uses a

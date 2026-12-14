@@ -4,14 +4,30 @@
 # shipped examples (exec.d/examples.yaml); add one for each command you
 # add, then reload the profile (apparmor_parser -r
 # /etc/apparmor.d/mcp-server-exec).
+#
+# The server runs with no_new_privs (NoNewPrivileges=, and Landlock
+# requires it), under which AppArmor refuses a plain transition to a
+# child profile (EPERM, "no new privs"). So each command is stacked on
+# the server's profile: it runs confined by both, and may do only what
+# both allow. The rule is "Pix -> &mcp-server-exec//<child>", the
+# child's full name: no profile attaches to the program, so the kernel
+# keeps mcp-server-exec (the i) and stacks the child on it ("Cx ->
+# &child" does not work: the kernel looks the stack up as a child's
+# name). The rules beside it, outside the child profile, let
+# mcp-server-exec map the program and read what the command reads
+# beyond /etc and the /proc files mcp-server-exec has; the child
+# profile keeps the command to that.
 
-  /usr/bin/uname Cx -> uname,
+  /usr/bin/uname mr,
+  /usr/bin/uname Pix -> &mcp-server-exec//uname,
   profile uname {
     include <abstractions/base>
     /usr/bin/uname mr,
   }
 
-  /usr/bin/cat Cx -> cat-os-release,
+  /usr/bin/cat mr,
+  /usr/lib/os-release r,
+  /usr/bin/cat Pix -> &mcp-server-exec//cat-os-release,
   profile cat-os-release {
     include <abstractions/base>
     /usr/bin/cat mr,
@@ -19,7 +35,9 @@
     /usr/lib/os-release r,
   }
 
-  /usr/bin/uptime Cx -> uptime,
+  /usr/bin/uptime mr,
+  /{,var/}run/utmp r,
+  /usr/bin/uptime Pix -> &mcp-server-exec//uptime,
   profile uptime {
     include <abstractions/base>
     /usr/bin/uptime mr,
@@ -27,14 +45,16 @@
     /{,var/}run/utmp r,
   }
 
-  /usr/bin/free Cx -> free,
+  /usr/bin/free mr,
+  /usr/bin/free Pix -> &mcp-server-exec//free,
   profile free {
     include <abstractions/base>
     /usr/bin/free mr,
     @{PROC}/meminfo r,
   }
 
-  /usr/bin/df Cx -> df,
+  /usr/bin/df mr,
+  /usr/bin/df Pix -> &mcp-server-exec//df,
   profile df {
     include <abstractions/base>
     /usr/bin/df mr,
@@ -42,14 +62,20 @@
     @{PROC}/self/mountinfo r,
   }
 
-  /usr/bin/stat Cx -> stat-reboot-needed,
+  /usr/bin/stat mr,
+  /run/reboot-needed r,
+  /usr/bin/stat Pix -> &mcp-server-exec//stat-reboot-needed,
   profile stat-reboot-needed {
     include <abstractions/base>
     /usr/bin/stat mr,
     /run/reboot-needed r,
   }
 
-  /usr/bin/rpm Cx -> rpm-query,
+  /usr/bin/rpm mr,
+  /usr/lib/rpm/** r,
+  /usr/lib/sysimage/rpm/** rk,
+  /var/lib/rpm/** rk,
+  /usr/bin/rpm Pix -> &mcp-server-exec//rpm-query,
   profile rpm-query {
     include <abstractions/base>
     /usr/bin/rpm mr,
