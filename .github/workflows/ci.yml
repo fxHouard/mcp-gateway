@@ -223,6 +223,14 @@ jobs:
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
     steps:
+      # Tumbleweed's image and the mirror's repositories can be at
+      # different snapshots for a while: rpm 4.20.1-12.2 in the image with
+      # rpm-build 4.20.1-12.1 from the mirror made rpmspec panic in Lua.
+      # dup makes the image the repositories' snapshot first, whichever
+      # side is ahead, so rpm and rpm-build match.
+      - name: Align the image with its repositories (Tumbleweed)
+        if: matrix.distro == 'tumbleweed'
+        run: zypper -n --gpg-auto-import-keys dup --allow-downgrade --no-recommends
       # The packages providing rpm macros the spec uses must be there before
       # rpmspec can parse it (OBS knows them from its project config).
       - name: Install tools and rpm macro packages
