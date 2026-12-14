@@ -5688,6 +5688,20 @@ Kubernetes cluster's MCP servers (D23, §5.12). Step 49 follows it.
       reads a principal's Lease again before it refuses a forwarded
       request (421): a taker that still remembered the draining replica
       as the owner refused what that replica sent it, four times;
+      a call that failed now and then in the kind job's rolling update
+      (#541) had two causes: a replica deleted the instance pods of a
+      replica not in its last list as a gone replica's, and a new
+      replica's are just that (they died after a second or two, and the
+      calls with them, "backend unavailable"); it now lists again before
+      it deletes a replica's pods (`Members.LiveNow`), as it does before
+      it takes a principal over. And a drain gave a principal up between
+      the moment a request was sent to be served here and the session the
+      request opened: the session's next request went to the new owner,
+      which did not know it (404); a principal is now counted as served
+      while a request of it is (`Owners.Serve`), and neither the drain nor
+      the idle release gives it up meanwhile, nor in the round in which it
+      was used; the kind job keeps the logs of the replicas the update
+      stops, for a failure's report;
 
 50. **Servers discovered in the cluster** (after 2.0; D25, accepted;
     done, #465; §5.12.8): `server_discovery` with its namespaces, prefixes and
