@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -45,6 +46,28 @@ func writePair(t *testing.T, dir string, names []string, notBefore, notAfter tim
 	return cert, keyFile
 }
 
+func TestUnreadableHint(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&searchError{account: "mcp-gateway", dir: "/etc/mcp-gateway/tls", info: "owner 0, group 0, mode 0740"},
+			"chgrp mcp-gateway /etc/mcp-gateway/tls && chmod 0750 /etc/mcp-gateway/tls"},
+		{&searchError{account: "mcp-gateway", dir: "/etc/mcp-gateway", info: "owner 0, group 0, mode 0700"},
+			"chgrp mcp-gateway /etc/mcp-gateway && chmod 0750 /etc/mcp-gateway"},
+		{&searchError{account: "mcp-gateway", dir: "/etc/mcp-gateway-old", info: "owner 0, group 0, mode 0700"},
+			"install -d -m0750 -o root -g mcp-gateway /etc/mcp-gateway/tls"},
+		{&searchError{account: "mcp-gateway", dir: "/root", info: "owner 0, group 0, mode 0700"},
+			"install -d -m0750 -o root -g mcp-gateway /etc/mcp-gateway/tls"},
+		{errors.New("not readable by mcp-gateway (owner 0, group 0, mode 0600)"),
+			"chgrp mcp-gateway /etc/mcp-gateway/tls/key.pem && chmod 0640 /etc/mcp-gateway/tls/key.pem"},
+	} {
+		if got := unreadableHint(c.err, "/etc/mcp-gateway/tls/key.pem", "mcp-gateway"); !strings.Contains(got, c.want) {
+			t.Errorf("%v: %q, want %q in it", c.err, got, c.want)
+		}
+	}
+}
+
 func TestTLS(t *testing.T) {
 	now := time.Now()
 	dir := t.TempDir()
@@ -64,11 +87,26 @@ func TestTLS(t *testing.T) {
 		t.Fatalf("good pair: %+v", rs)
 	}
 
-	// Another account: the key (0600) and the directory (0700) are ours.
+	// Another account: the directories on the way let it in, the key
+	// (0600) is ours: the hint is for the file.
 	other := Account{Name: "mcp-gateway", UID: 4242, GID: 4242}
-	if rs := TLS(h, other, nil, now); rs[0].Status != Fail || !strings.Contains(rs[0].Summary, "mcp-gateway") ||
-		!strings.Contains(rs[0].Details[0], "chgrp mcp-gateway") {
+	for _, d := range []string{dir, filepath.Dir(dir)} {
+		if err := os.Chmod(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rs := TLS(h, other, nil, now); rs[0].Status != Fail || !strings.Contains(rs[0].Summary, "key_file") ||
+		!strings.Contains(rs[0].Details[0], "chgrp mcp-gateway "+key) {
 		t.Errorf("unreadable: %+v", rs)
+	}
+	// A directory keeps it out, not the file: the hint names the
+	// directory (#548); outside /etc/mcp-gateway, the files move.
+	if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if rs := TLS(h, other, nil, now); rs[0].Status != Fail || !strings.Contains(rs[0].Summary, "cannot enter "+filepath.Dir(dir)) ||
+		!strings.Contains(rs[0].Details[0], "install -d -m0750 -o root -g mcp-gateway /etc/mcp-gateway/tls") {
+		t.Errorf("directory: %+v", rs)
 	}
 	// A label the gateway's domain may not read.
 	if rs := TLS(h, me, label("admin_home_t"), now); rs[0].Status != Fail || !strings.Contains(rs[0].Summary, "admin_home_t") {
