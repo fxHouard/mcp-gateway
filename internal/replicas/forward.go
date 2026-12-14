@@ -120,7 +120,7 @@ func (f *Forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	replay := len(body) <= maxReplayBody
 	rest := r.Body
 	for try := 1; ; try++ {
-		owner, err := f.Owners.Owner(r.Context(), key)
+		owner, done, err := f.Owners.Serve(r.Context(), key)
 		if err != nil {
 			f.log().Warn("replicas: no owner for a principal; not served", "sub", p.Sub, "err", err)
 			http.Error(w, "the gateway cannot serve this principal now; try again", http.StatusServiceUnavailable)
@@ -128,6 +128,7 @@ func (f *Forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), rest))
 		if owner == f.Members.Name {
+			defer done()
 			f.Local.ServeHTTP(w, r)
 			return
 		}
@@ -315,19 +316,20 @@ func (h *PeerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if p, err := f.Auth.Authenticate(r2.Context(), strings.TrimSpace(token), cert); err == nil {
 				key := Key(p)
-				owner, err := f.Owners.Owner(r2.Context(), key)
+				owner, done, err := f.Owners.Serve(r2.Context(), key)
 				if err == nil && owner != f.Members.Name {
 					// A peer sent it here as the owner, or as the taker of a
 					// principal it gave up: what this replica remembers of
 					// another owner may be what that peer has just ended.
 					// Read the Lease again before refusing.
 					f.Owners.forgetOwner(key)
-					owner, err = f.Owners.Owner(r2.Context(), key)
+					owner, done, err = f.Owners.Serve(r2.Context(), key)
 				}
 				if err != nil || owner != f.Members.Name {
 					http.Error(w, "this replica does not serve the principal; try again", http.StatusMisdirectedRequest)
 					return
 				}
+				defer done()
 			}
 		}
 	}
