@@ -428,3 +428,22 @@ func UnloadAAProfile(ctx context.Context, file string) error {
 	}
 	return nil
 }
+
+// LearnRules drafts the rules a run asks for of the profile top: what
+// the records of it and of its learning children (complain mode's
+// null- profiles, as ix runs them) show it did. For exec's commands,
+// learnt in a temporary profile of abstractions/base only (mcp-gateway-
+// admin exec apparmor -learn): the rules for the command's child profile
+// and, as it is stacked on the server's, for the server's too.
+func LearnRules(records []AppArmorDenial, top string) (rules, hints []string) {
+	rs := newRuleSet()
+	for _, d := range records {
+		if d.TopProfile() != top {
+			continue
+		}
+		if h := rs.add(d); h != "" && !slices.Contains(hints, h) {
+			hints = append(hints, h)
+		}
+	}
+	return rs.lines(), hints
+}

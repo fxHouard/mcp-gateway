@@ -220,6 +220,9 @@ func validPerms(s string) bool {
 	return strings.ContainsAny(s, "xX")
 }
 
+// GlobRegexp is globRegexp, for mcp-gateway-admin exec apparmor.
+func GlobRegexp(glob string) (*regexp.Regexp, error) { return globRegexp(glob) }
+
 // globRegexp turns an AppArmor glob into a regular expression: ** any
 // path, * and ? within a path component, {a,b} alternatives, [..] a set;
 // a variable (@{HOME}) matches anything, which errs towards "has a rule".
@@ -347,7 +350,8 @@ func ExecProfiles(name, profileName string, programs []ExecProgram, rules []Exec
 	r.Summary = strings.Join(parts, ", ") + ": AppArmor refuses them when they are called"
 	r.Details = append(capped(without), capped(failing)...)
 	r.Details = append(r.Details,
-		"for each, add to "+local+" the program, stacked in a child profile of its own, and the profile:",
+		"mcp-gateway-admin exec apparmor -write writes their rules and reloads the profile (-learn: runs each read-only command once to learn what it reads, a shell script's too);",
+		"by hand, add to "+local+" the program, stacked in a child profile of its own, and the profile:",
 		"\"/usr/bin/id mr,\", \"/usr/bin/id Pix -> &"+profileName+"//id,\" and \"profile id { ... }\", with what the command reads in both (the file shows the shipped commands'),",
 		"then reload the server's profile: apparmor_parser -r "+AppArmorDir+"/"+profileName+" (user guide, chapter 4)")
 	return r
