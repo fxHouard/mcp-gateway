@@ -1504,8 +1504,25 @@ There is no shared fallback: a command without a child profile is not
 executed (AppArmor denies the exec, and the server reports a refused
 command); the other commands work. The file shipped with
 `mcp-gateway-apparmor` has the child profiles of the examples in
-`examples.yaml`; for a command you add, add its program, the rule that
-runs it in a child profile, and the profile, then reload:
+`examples.yaml`. For commands you add, let the gateway write theirs:
+
+```bash
+mcp-gateway-admin exec apparmor                  # prints the rules it would write
+mcp-gateway-admin exec apparmor --write          # writes and reloads them
+mcp-gateway-admin exec apparmor --learn --write  # runs each read-only command once to learn what it reads
+```
+
+It writes the rules between generated lines in
+`/etc/apparmor.d/local/mcp-server-exec`, anew on each run, from the
+command files: the program, its fixed path arguments, the program `env`
+runs. A shell script (`/usr/bin/sh -c "…"`) reads and runs what its
+`argv` does not show: `--learn` runs it once in complain mode as
+`nobody` (`--user`; `--arg NAME=VALUE` for placeholders) and adds what it
+did. Review the rules it wrote: they are what the command reached in
+that run. Chapter 11 has the details.
+
+By hand, a command needs its program, the rule that runs it in a child
+profile, and the profile, then a reload:
 
 ```text
   /usr/bin/journalctl mr,

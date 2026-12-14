@@ -35,6 +35,7 @@ var commands = []command{
 	{"inspect", "start an MCP server, list its tools, draft a definition and roles, check role data", tool("inspect")},
 	{"profile", "run a registered server in a permissive SELinux domain and draft its policy module", tool("profile")},
 	{"review", "scan an MCP server's source for what it does to the system", tool("review")},
+	{"exec", "write the AppArmor rules exec's commands need on SLES 15 (exec apparmor)", runExec},
 	{"setup", "set up the HTTP listener for remote agents and check it end to end (setup http)", runSetup},
 	{"serve", "the MCP server gateway-admin: the doctor, configuration and decisions for agents", runServe},
 }

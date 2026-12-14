@@ -189,3 +189,20 @@ func TestAADraftsCompile(t *testing.T) {
 		}
 	}
 }
+
+// What a command did in its learning profile, a shell script's
+// children included, is its rules.
+func TestLearnRules(t *testing.T) {
+	const top = "mcp-exec-learn-1"
+	recs := []AppArmorDenial{
+		aa(top, `operation="open" class="file" profile="PROFILE" name="/proc/pressure/cpu" pid=1 comm="sh" requested_mask="r" denied_mask="r" fsuid=65534 ouid=0`),
+		aa(top, `operation="exec" class="file" profile="PROFILE" name="/usr/bin/cat" pid=1 comm="sh" requested_mask="x" denied_mask="x" fsuid=65534 ouid=0`),
+		aa(top+"//null-/usr/bin/cat", `operation="open" class="file" profile="PROFILE" name="/proc/pressure/memory" pid=2 comm="cat" requested_mask="r" denied_mask="r" fsuid=65534 ouid=0`),
+		aa("other", `operation="open" class="file" profile="PROFILE" name="/etc/shadow" pid=3 comm="x" requested_mask="r" denied_mask="r" fsuid=0 ouid=0`),
+	}
+	rules, hints := LearnRules(recs, top)
+	want := []string{"  /proc/pressure/cpu r,", "  /proc/pressure/memory r,", "  /usr/bin/cat ix,"}
+	if !slices.Equal(rules, want) || len(hints) != 0 {
+		t.Errorf("rules %q, hints %q", rules, hints)
+	}
+}

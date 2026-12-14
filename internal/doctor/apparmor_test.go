@@ -207,7 +207,8 @@ func TestExecProfiles(t *testing.T) {
 	if r.Status != Warn || r.Summary != "2 of its 3 commands have a rule that fails under no_new_privs: AppArmor refuses them when they are called" ||
 		!strings.HasPrefix(r.Details[0], `system_info (/usr/bin/uname): "/usr/bin/uname Cx -> uname,": a transition`) ||
 		!strings.Contains(r.Details[1], "profile transition not found") ||
-		!strings.Contains(r.Details[3], `"/usr/bin/id Pix -> &mcp-server-exec//id,"`) {
+		!strings.HasPrefix(r.Details[2], "mcp-gateway-admin exec apparmor -write") ||
+		!strings.Contains(r.Details[4], `"/usr/bin/id Pix -> &mcp-server-exec//id,"`) {
 		t.Errorf("before #557: %+v", r)
 	}
 	if r := ExecProfiles("exec", "mcp-server-exec", nil, rules, nil); r.Status != OK {
