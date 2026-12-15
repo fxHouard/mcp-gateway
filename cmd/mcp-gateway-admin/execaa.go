@@ -109,6 +109,9 @@ type execCommandDef struct {
 	Server, Name string
 	Argv         []string
 	ReadOnly     bool
+	// Dir is the working directory the server runs it in (dir), which
+	// a program may open (rpm does); "" is /.
+	Dir string
 }
 
 // execCommandsOf reads the commands of exec's command files.
@@ -123,6 +126,7 @@ func execCommandsOf(server string, files []string) []execCommandDef {
 			Commands map[string]struct {
 				Argv     []string `yaml:"argv"`
 				ReadOnly bool     `yaml:"read_only"`
+				Dir      string   `yaml:"dir"`
 			} `yaml:"commands"`
 		}
 		if yaml.Unmarshal(b, &file) != nil {
@@ -131,7 +135,7 @@ func execCommandsOf(server string, files []string) []execCommandDef {
 		for _, name := range sortedNames(file.Commands) {
 			c := file.Commands[name]
 			if len(c.Argv) > 0 && strings.HasPrefix(c.Argv[0], "/") {
-				out = append(out, execCommandDef{Server: server, Name: name, Argv: c.Argv, ReadOnly: c.ReadOnly})
+				out = append(out, execCommandDef{Server: server, Name: name, Argv: c.Argv, ReadOnly: c.ReadOnly, Dir: c.Dir})
 			}
 		}
 	}
@@ -246,9 +250,19 @@ func planExec(prof string, cmds []execCommandDef, rules []doctor.ExecRule, taken
 		prog := cmd.Argv[0]
 		label := cmd.Server + "/" + cmd.Name
 		if ms := matches(prog); len(ms) > 0 {
-			if !slices.ContainsFunc(ms, func(r doctor.ExecRule) bool { return r.UnderNoNewPrivs() == "" }) {
+			i := slices.IndexFunc(ms, func(r doctor.ExecRule) bool { return r.UnderNoNewPrivs() == "" })
+			if i < 0 {
 				notes = append(notes, fmt.Sprintf("%s (%s): its rule \"%s,\" outside the generated block fails under no_new_privs: %s; change it (chapter 4), or remove it and run this again",
 					label, prog, ms[0], ms[0].UnderNoNewPrivs()))
+			} else {
+				// Rules are per program: the command runs under the
+				// program's rule, which this run leaves alone (#565).
+				n := fmt.Sprintf("%s (%s): runs under the rule \"%s,\" outside the generated block, which this leaves alone; if the command is refused, widen %s",
+					label, prog, ms[i], ruleChild(ms[i]))
+				if d := dirRule(cmd.Dir); d != "" {
+					n += fmt.Sprintf(" (it runs in %s: \"%s\" there and beside the rule)", cmd.Dir, strings.TrimSpace(d))
+				}
+				notes = append(notes, n)
 			}
 			continue
 		}
@@ -292,6 +306,11 @@ func planExec(prof string, cmds []execCommandDef, rules []doctor.ExecRule, taken
 			p.Server = append(p.Server, rule)
 			p.ChildRules = append(p.ChildRules, rule)
 		}
+		// Its working directory, which a program may open (rpm).
+		if d := dirRule(cmd.Dir); d != "" {
+			p.Server = append(p.Server, d)
+			p.ChildRules = append(p.ChildRules, d)
+		}
 		if slices.Contains(shells, filepath.Base(prog)) && learnt[label] == nil {
 			p.Notes = append(p.Notes, label+" runs "+filepath.Base(prog)+": what its script reads and runs is not in its argv; -learn runs it and adds that")
 		}
@@ -332,12 +351,31 @@ func planExec(prof string, cmds []execCommandDef, rules []doctor.ExecRule, taken
 	return plan, notes
 }
 
+// dirRule is the rule that lets a command open its working directory
+// (dir), "" for none or the default /.
+func dirRule(dir string) string {
+	d := strings.TrimSuffix(filepath.Clean(dir), "/")
+	if dir == "" || d == "" {
+		return ""
+	}
+	return "  " + quotePath(d+"/") + " r,"
+}
+
 // quotePath quotes a path with blanks for a rule.
 func quotePath(p string) string {
 	if strings.ContainsAny(p, " \t") {
 		return `"` + p + `"`
 	}
 	return p
+}
+
+// ruleChild names where a rule runs its program: its child profile, or
+// the server's own profile (ix).
+func ruleChild(r doctor.ExecRule) string {
+	if t := strings.TrimPrefix(r.Target, "&"); t != "" {
+		return "the profile " + t
+	}
+	return "the server's profile"
 }
 
 // envProgramIndex is the index, in env's arguments, of the program it
@@ -555,7 +593,26 @@ func commandByLabel(cmds []execCommandDef, label string) execCommandDef {
 // records are its own, also when they arrive late.
 var learnRuns int
 
-var placeholder = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+// placeholder is mcp-server-exec's: lower-case names only, so that a
+// shell's ${VAR} in a script argument is no placeholder (#565).
+var placeholder = regexp.MustCompile(`\{([a-z][a-z0-9_]*)\}`)
+
+// fillPlaceholders fills argv's placeholders with args, or returns the
+// first that has no value.
+func fillPlaceholders(argv []string, args map[string]string) (out []string, missing string) {
+	out = make([]string, len(argv))
+	for i, a := range argv {
+		out[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string {
+			name := m[1 : len(m)-1]
+			v, ok := args[name]
+			if !ok && missing == "" {
+				missing = name
+			}
+			return v
+		})
+	}
+	return out, missing
+}
 
 // learnCommand runs a read-only command once, as c.user, under a
 // temporary profile of abstractions/base in complain mode, and returns
@@ -565,20 +622,9 @@ func (c *execAACmd) learnCommand(cmd execCommandDef) (rules, notes []string) {
 	if !cmd.ReadOnly {
 		return nil, []string{label + " is not read_only: -learn does not run it"}
 	}
-	argv := make([]string, len(cmd.Argv))
-	for i, a := range cmd.Argv {
-		missing := ""
-		argv[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string {
-			name := m[1 : len(m)-1]
-			v, ok := c.args[name]
-			if !ok {
-				missing = name
-			}
-			return v
-		})
-		if missing != "" {
-			return nil, []string{fmt.Sprintf("%s: -learn needs a value for {%s}: -arg %s=VALUE", label, missing, missing)}
-		}
+	argv, missing := fillPlaceholders(cmd.Argv, c.args)
+	if missing != "" {
+		return nil, []string{fmt.Sprintf("%s: -learn needs a value for {%s}: -arg %s=VALUE", label, missing, missing)}
 	}
 	systemdRun, err := syscmd.Path("systemd-run")
 	if err != nil {
@@ -609,8 +655,12 @@ func (c *execAACmd) learnCommand(cmd execCommandDef) (rules, notes []string) {
 	since := time.Now()
 	run, stop := context.WithTimeout(ctx, c.timeout)
 	defer stop()
+	dir := cmd.Dir
+	if dir == "" {
+		dir = "/"
+	}
 	out, err := exec.CommandContext(run, systemdRun, append([]string{"--wait", "--pipe", "--quiet", "--collect",
-		"-p", "AppArmorProfile=" + name, "-p", "User=" + c.user, "--"}, argv...)...).CombinedOutput()
+		"-p", "AppArmorProfile=" + name, "-p", "User=" + c.user, "-p", "WorkingDirectory=" + dir, "--"}, argv...)...).CombinedOutput()
 	if err != nil {
 		notes = append(notes, fmt.Sprintf("%s: the learning run ended with %v: %s", label, err, firstLine(string(out))))
 	}

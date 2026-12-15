@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,8 +39,26 @@ func TestPlanExecShipped(t *testing.T) {
 		t.Fatalf("%d commands", len(cmds))
 	}
 	plan, notes := planExec("mcp-server-exec", cmds, shippedExecRules(t), nil, nil, nil)
-	if len(plan) != 0 || len(notes) != 0 {
-		t.Errorf("plan %+v, notes %q", plan, notes)
+	if len(plan) != 0 || len(notes) != len(cmds) {
+		t.Fatalf("plan %+v, notes %q", plan, notes)
+	}
+	// Each is named, with the child profile it runs in (#565).
+	for _, n := range notes {
+		if !strings.Contains(n, "outside the generated block, which this leaves alone; if the command is refused, widen the profile mcp-server-exec//") {
+			t.Errorf("note %q", n)
+		}
+	}
+}
+
+// A shell's ${VAR} is no placeholder; exec's {name} is (#565).
+func TestFillPlaceholders(t *testing.T) {
+	script := `rpm -q --whatprovides "${PROVIDEVERSION}" {package}`
+	out, missing := fillPlaceholders([]string{"/usr/bin/sh", "-c", script}, map[string]string{"package": "mcp-gateway"})
+	if missing != "" || out[2] != `rpm -q --whatprovides "${PROVIDEVERSION}" mcp-gateway` {
+		t.Errorf("%q, missing %q", out, missing)
+	}
+	if _, missing := fillPlaceholders([]string{"/usr/bin/rpm", "-q", "{package}", "{other}"}, nil); missing != "package" {
+		t.Errorf("missing %q", missing)
 	}
 }
 
@@ -48,18 +67,20 @@ func TestPlanExecShipped(t *testing.T) {
 // of its own keeps it; a rule in the old form outside is named.
 func TestPlanExecOwnCommands(t *testing.T) {
 	cmds := []execCommandDef{
-		{"exec", "pressure_stall", []string{"/usr/bin/sh", "-c", "cat /proc/pressure/cpu"}, true},
-		{"exec", "reboot_status", []string{"/usr/bin/sh", "-c", "test -e /run/reboot-needed"}, true},
-		{"exec", "time_status", []string{"/usr/bin/timedatectl", "status"}, true},
-		{"exec", "env_uptime", []string{"/usr/bin/env", "LC_ALL=C", "/usr/bin/uptime"}, true},
-		{"exec", "release", []string{"/usr/bin/head", "-n1", "/etc/os-release"}, true},
-		{"exec", "old", []string{"/usr/bin/id"}, true},
-		{"exec", "spaced", []string{"/usr/bin/wc", "/srv/my file"}, true},
+		{"exec", "pressure_stall", []string{"/usr/bin/sh", "-c", "cat /proc/pressure/cpu"}, true, ""},
+		{"exec", "reboot_status", []string{"/usr/bin/sh", "-c", "test -e /run/reboot-needed"}, true, ""},
+		{"exec", "time_status", []string{"/usr/bin/timedatectl", "status"}, true, ""},
+		{"exec", "env_uptime", []string{"/usr/bin/env", "LC_ALL=C", "/usr/bin/uptime"}, true, ""},
+		{"exec", "release", []string{"/usr/bin/head", "-n1", "/etc/os-release"}, true, ""},
+		{"exec", "old", []string{"/usr/bin/id"}, true, ""},
+		{"exec", "spaced", []string{"/usr/bin/wc", "/srv/my file"}, true, ""},
 	}
 	rules := append(shippedExecRules(t), doctor.ExecRule{Path: "/usr/bin/id", Perms: "Cx", Target: "id"})
 	learnt := map[string][]string{"exec/pressure_stall": {"  /proc/pressure/cpu r,", "  /usr/bin/cat ix,"}}
 	plan, notes := planExec("mcp-server-exec", cmds, rules, []string{"uname", "cat-os-release"}, learnt, nil)
-	if len(notes) != 1 || !strings.Contains(notes[0], `exec/old (/usr/bin/id): its rule "/usr/bin/id Cx -> id," outside the generated block fails under no_new_privs`) {
+	if !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.Contains(n, `exec/old (/usr/bin/id): its rule "/usr/bin/id Cx -> id," outside the generated block fails under no_new_privs`)
+	}) {
 		t.Errorf("notes %q", notes)
 	}
 	if len(plan) != 5 {
@@ -90,9 +111,37 @@ func TestPlanExecOwnCommands(t *testing.T) {
 	}
 }
 
+// A command's working directory (dir) is read: rpm opens it. A command
+// left to an existing rule is told the line to add there (#565).
+func TestPlanExecDir(t *testing.T) {
+	cmds := []execCommandDef{
+		{Server: "exec", Name: "deps", Argv: []string{"/usr/bin/rpm", "-Va", "--nofiles"}, ReadOnly: true, Dir: "/usr"},
+		{Server: "exec", Name: "list", Argv: []string{"/usr/bin/ls"}, ReadOnly: true, Dir: "/srv/my data/"},
+		{Server: "exec", Name: "root", Argv: []string{"/usr/bin/id"}, ReadOnly: true, Dir: "/"},
+	}
+	plan, notes := planExec("mcp-server-exec", cmds, shippedExecRules(t), nil, nil, nil)
+	if len(notes) != 1 || !strings.Contains(notes[0], `exec/deps (/usr/bin/rpm): runs under the rule`) ||
+		!strings.Contains(notes[0], `(it runs in /usr: "/usr/ r," there and beside the rule)`) {
+		t.Errorf("notes %q", notes)
+	}
+	block := execBlock("mcp-server-exec", plan)
+	for _, want := range []string{
+		"  \"/srv/my data/\" r,\n  /usr/bin/ls mr,\n  /usr/bin/ls Pix",
+		"    \"/srv/my data/\" r,\n    /usr/bin/ls mr,\n  }",
+		"  /usr/bin/id mr,\n  /usr/bin/id Pix",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("block lacks %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "  / r,") {
+		t.Errorf("the default / got a rule:\n%s", block)
+	}
+}
+
 // A child's name is not one the file has already.
 func TestPlanExecChildNames(t *testing.T) {
-	cmds := []execCommandDef{{"exec", "a", []string{"/opt/x/uname"}, true}, {"exec", "b", []string{"/opt/y/uname"}, true}}
+	cmds := []execCommandDef{{"exec", "a", []string{"/opt/x/uname"}, true, ""}, {"exec", "b", []string{"/opt/y/uname"}, true, ""}}
 	plan, _ := planExec("mcp-server-exec", cmds, nil, []string{"uname"}, nil, nil)
 	if len(plan) != 2 || plan[0].Child != "uname-2" || plan[1].Child != "uname-3" {
 		t.Errorf("%+v", plan)
@@ -134,8 +183,8 @@ func TestExecAAWrite(t *testing.T) {
 	loads := 0
 	c := &execAACmd{aaDir: dir, write: true, stdout: &out, stderr: &errs,
 		load: func(context.Context, string) error { loads++; return nil }}
-	cmds := []execCommandDef{{"exec", "system_info", []string{"/usr/bin/uname", "-a"}, true},
-		{"exec", "time_status", []string{"/usr/bin/timedatectl"}, true}}
+	cmds := []execCommandDef{{"exec", "system_info", []string{"/usr/bin/uname", "-a"}, true, ""},
+		{"exec", "time_status", []string{"/usr/bin/timedatectl"}, true, ""}}
 	if c.profile("mcp-server-exec", cmds) != 0 || loads != 1 {
 		t.Fatalf("%s %s", out.String(), errs.String())
 	}
@@ -153,7 +202,7 @@ func TestExecAAWrite(t *testing.T) {
 	}
 	// A new command, and a profile that does not compile: as it was.
 	c.load = func(context.Context, string) error { return errors.New("syntax error") }
-	cmds = append(cmds, execCommandDef{"exec", "who", []string{"/usr/bin/id"}, true})
+	cmds = append(cmds, execCommandDef{"exec", "who", []string{"/usr/bin/id"}, true, ""})
 	errs.Reset()
 	if c.profile("mcp-server-exec", cmds) != 1 || !strings.Contains(errs.String(), "as it was") {
 		t.Errorf("%s", errs.String())
@@ -208,9 +257,10 @@ func TestExecBlockCompiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmds := []execCommandDef{
-		{"exec", "pressure_stall", []string{"/usr/bin/sh", "-c", "cat /proc/pressure/cpu"}, true},
-		{"exec", "env_uptime", []string{"/usr/bin/env", "/usr/bin/uptime"}, true},
-		{"exec", "release", []string{"/usr/bin/head", "/etc/os-release"}, true},
+		{"exec", "pressure_stall", []string{"/usr/bin/sh", "-c", "cat /proc/pressure/cpu"}, true, ""},
+		{"exec", "env_uptime", []string{"/usr/bin/env", "/usr/bin/uptime"}, true, ""},
+		{"exec", "release", []string{"/usr/bin/head", "/etc/os-release"}, true, ""},
+		{"exec", "listing", []string{"/usr/bin/ls"}, true, "/srv/my data"},
 	}
 	learnt := map[string][]string{"exec/pressure_stall": {"  /proc/pressure/cpu r,", "  /usr/bin/cat ix,"}}
 	plan, _ := planExec("mcp-server-exec", cmds, shippedExecRules(t), nil, learnt, nil)
