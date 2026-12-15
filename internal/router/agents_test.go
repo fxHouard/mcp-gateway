@@ -194,6 +194,40 @@ func TestAgentLegacyServerAsks(t *testing.T) {
 	}
 }
 
+// A modern agent's protocol fields do not reach a legacy server: it speaks
+// the version initialize agreed on, and mcp-http-connector would take a
+// request with them for a modern one (#510). Other _meta stays: here the
+// progress token.
+func TestAgentLegacyServerMeta(t *testing.T) {
+	r, l := testRouter(t, time.Hour)
+	c := agent(t, r, alice(), "fs")
+	if text, _ := toolText(t, c.roundTrip(1, "tools/call", withAgentMeta(map[string]any{"name": "read_file"},
+		map[string]any{"progressToken": "p1"}))); text != "fs did read_file" {
+		t.Fatalf("got %q", text)
+	}
+	methods, metas, _ := l.started("fs")[0].seen()
+	calls := 0
+	for i, meta := range metas {
+		if methods[i] == "server/discover" {
+			continue // the gateway's own probe, a modern request
+		}
+		for k := range meta {
+			if strings.HasPrefix(k, metaPrefix) {
+				t.Errorf("%s to the legacy server with %s", methods[i], k)
+			}
+		}
+		if methods[i] == "tools/call" {
+			calls++
+			if meta["progressToken"] == nil { // the gateway's own token for the agent's
+				t.Errorf("tools/call without its progress token: %v", meta)
+			}
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("methods %v", methods)
+	}
+}
+
 // Log messages reach a modern request that asked for them, at its level,
 // passed on to a modern server in its _meta.
 func TestAgentLogLevel(t *testing.T) {

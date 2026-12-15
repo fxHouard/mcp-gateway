@@ -224,6 +224,46 @@ func withMeta(params any, add map[string]any) (json.RawMessage, error) {
 	return json.Marshal(obj)
 }
 
+// withoutProtocolMeta returns params without the reserved protocol fields
+// in its _meta (io.modelcontextprotocol/...), for a legacy server: params
+// unchanged when it has none, and no _meta when nothing else is left.
+func withoutProtocolMeta(params any) (any, error) {
+	if params == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj["_meta"] == nil {
+		return params, nil // not an object, or no _meta
+	}
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(obj["_meta"], &meta) != nil {
+		return params, nil
+	}
+	n := len(meta)
+	for k := range meta {
+		if strings.HasPrefix(k, metaPrefix) {
+			delete(meta, k)
+		}
+	}
+	if len(meta) == n {
+		return params, nil
+	}
+	if len(meta) == 0 {
+		delete(obj, "_meta")
+	} else if obj["_meta"], err = json.Marshal(meta); err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(out), nil
+}
+
 // currentLogLevel returns the level of the session's last
 // logging/setLevel, "" if none (or s is nil).
 func (s *Session) currentLogLevel() string {
