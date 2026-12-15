@@ -328,6 +328,16 @@ func (u *upstream) request(ctx context.Context, s *Session, method string, param
 			return nil, err
 		}
 		params = p
+	} else {
+		// A legacy server speaks the version initialize agreed on: a
+		// modern agent's protocol fields would make its request a modern
+		// one (mcp-http-connector sends MCP-Protocol-Version from them),
+		// which the server refuses (#510).
+		p, err := withoutProtocolMeta(params)
+		if err != nil {
+			return nil, err
+		}
+		params = p
 	}
 	id := json.RawMessage(strconv.FormatInt(u.nextID.Add(1), 10))
 	req, err := jsonrpc.NewRequest(id, method, params)
