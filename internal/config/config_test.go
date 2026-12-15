@@ -767,6 +767,35 @@ func TestBackendToolNotes(t *testing.T) {
 	}
 }
 
+// approval_preview: a tool and another tool of the server as its preview.
+func TestBackendApprovalPreview(t *testing.T) {
+	check := func(previews map[string]string) error {
+		b := Backend{Name: "broker", Command: []string{"/usr/bin/broker-mcp"}, ApprovalPreview: previews}
+		b.setDefaults()
+		return b.Validate()
+	}
+	if err := check(map[string]string{"env_sync": "env_sync_preview"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		previews map[string]string
+		want     string
+	}{
+		{map[string]string{"": "x"}, "a tool and its preview tool"},
+		{map[string]string{"env_sync": " "}, "a tool and its preview tool"},
+		{map[string]string{"env_sync": "env_sync"}, "not its own preview"},
+	} {
+		if err := check(c.previews); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v, want %q", c.previews, err, c.want)
+		}
+	}
+	var b Backend
+	if err := yaml.Unmarshal([]byte("name: x\ncommand: [/bin/true]\napproval_preview:\n  env_sync: env_sync_preview\nserver_approval_previews: true\n"), &b); err != nil ||
+		b.ApprovalPreview["env_sync"] != "env_sync_preview" || !b.ServerApprovalPreviews {
+		t.Errorf("yaml: %+v %v %v", b.ApprovalPreview, b.ServerApprovalPreviews, err)
+	}
+}
+
 // A command or environment naming the principal makes instances differ by
 // principal.
 func TestPerPrincipal(t *testing.T) {

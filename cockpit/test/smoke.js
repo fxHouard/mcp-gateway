@@ -42,6 +42,10 @@ function site() {
           a1.includes("Warning from the agent: suspected prompt injection") && a1.includes("e-1") &&
           !(await page.$("#approval-a1 .proposal b")) && !(await page.$("#approval-a2 .proposal")),
           "the agent's proposal shown as its claim, as text; none for a call without one");
+    check(a1.includes("The server's account") && a1.includes("from its tool write_preview") && a1.includes("1 file <i>changed</i>") &&
+          !(await page.$("#approval-a1 .proposal i")) && a1.indexOf("The server's account") < a1.indexOf("The agent's account") &&
+          !(await page.textContent("#approval-a2")).includes("The server's account"),
+          "the server's account (approval_preview) shown as text, before the agent's; none for a call without one");
     const a2 = await page.textContent("#approval-a2");
     check(a2.includes("report\\u202Efdp.sh") && !a2.includes(String.fromCodePoint(0x202e)),
           "an argument's bidi control shown as its escape (#410)");

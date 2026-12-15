@@ -254,3 +254,23 @@ func TestAgentProposal(t *testing.T) {
 		t.Fatalf("body %q", body)
 	}
 }
+
+// A pending approval's notification has the first line of the server's
+// account (approval_preview).
+func TestAgentPreview(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "control.sock")
+	g := startGateway(t, sock, http.StatusOK)
+	defer g.stop()
+	n := newFakeNotifier()
+	a := &Agent{Socket: sock, Notifier: n, Open: func(string) error { return nil }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = a.Run(ctx) }()
+	g.events <- `{"type":"pending","id":"a-1","pending":{"principal":{"sub":"alice"},"server":"broker","name":"env_sync","waiting":true,` +
+		`"preview":{"tool":"env_sync_preview","text":"3 bundles created\n1 removed"}}}`
+	waitFor(t, "notification", func() bool { return len(n.snapshot()) == 1 })
+	body := n.snapshot()[1].Body
+	if !strings.Contains(body, "\nThe server says: 3 bundles created") || strings.Contains(body, "1 removed") {
+		t.Fatalf("body %q", body)
+	}
+}

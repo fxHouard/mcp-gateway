@@ -16,6 +16,7 @@ import (
 	"github.com/sdrahn/mcp-gateway/internal/jsonrpc"
 	"github.com/sdrahn/mcp-gateway/internal/pep"
 	"github.com/sdrahn/mcp-gateway/internal/principal"
+	"github.com/sdrahn/mcp-gateway/internal/proposal"
 	"github.com/sdrahn/mcp-gateway/internal/pseudo"
 	"github.com/sdrahn/mcp-gateway/internal/supervisor"
 )
@@ -68,7 +69,7 @@ func (fakePDP) Decide(_ context.Context, in pep.Input) (pep.Decision, error) {
 		switch {
 		case strings.HasPrefix(in.Resource.Name, "read_"), strings.HasPrefix(in.Resource.Name, "ask_"),
 			in.Resource.Name == "slow", in.Resource.Name == "progress", in.Resource.Name == "sign_in",
-			in.Resource.Name == "commit":
+			in.Resource.Name == "commit", strings.HasPrefix(in.Resource.Name, "env_sync"):
 			return allow, nil
 		case strings.HasPrefix(in.Resource.Name, "write_"):
 			if len(in.Grants) > 0 {
@@ -349,6 +350,15 @@ func (f *fakeInstance) serve(c *jsonrpc.Conn) {
 					{"name": "delete_file", "inputSchema": map[string]any{"type": "object"}},
 					{"name": "ask_roots", "inputSchema": map[string]any{"type": "object"}},
 				}
+				if strings.HasPrefix(f.name, "broker") {
+					// A tool with a preview (approval_preview), which the
+					// server names in its _meta too.
+					tools = append(tools,
+						map[string]any{"name": "env_sync", "inputSchema": map[string]any{"type": "object"},
+							"_meta": map[string]any{proposal.PreviewKey: "env_sync_preview"}},
+						map[string]any{"name": "env_sync_preview", "inputSchema": map[string]any{"type": "object"},
+							"annotations": map[string]any{"readOnlyHint": true}})
+				}
 				if strings.HasPrefix(f.name, "regional") {
 					// A parameter mirrored into a header (MCP 2026-07-28).
 					tools = append(tools, map[string]any{"name": "read_region", "inputSchema": map[string]any{"type": "object",
@@ -358,6 +368,24 @@ func (f *fakeInstance) serve(c *jsonrpc.Conn) {
 			}
 		case "tools/call":
 			switch p.Name {
+			case "env_sync":
+				respond(m, text("synced"))
+			case "env_sync_preview":
+				var a struct {
+					Plan string `json:"plan"`
+				}
+				_ = json.Unmarshal(p.Args, &a)
+				switch a.Plan {
+				case "stale":
+					respond(m, map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": "plan " + a.Plan + " is stale: validate again"}}})
+				case "slow":
+					go func(m *jsonrpc.Message) {
+						time.Sleep(time.Second)
+						respond(m, text("too late"))
+					}(m)
+				default:
+					respond(m, text("plan "+a.Plan+": 3 bundles created\n1 updated\n1 removed"))
+				}
 			case "ask_roots":
 				go func(m *jsonrpc.Message) {
 					resp := ask("roots/list", map[string]any{})

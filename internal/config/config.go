@@ -613,6 +613,17 @@ type Backend struct {
 	// appended to the tools' descriptions (what an upstream server's
 	// schema does not say, such as an argument's format).
 	ToolNotes map[string]string `yaml:"tool_notes"`
+	// ApprovalPreview names, by tool, the server's preview tool for it: a
+	// tool of the same server that changes nothing, which the gateway
+	// calls with the call's arguments before it asks for an approval. An
+	// error result refuses the call without asking anyone; any other
+	// result is shown with the approval as the server's account (#511,
+	// #512). The administrator vouches that the preview changes nothing.
+	ApprovalPreview map[string]string `yaml:"approval_preview"`
+	// ServerApprovalPreviews lets the server name the preview tools
+	// itself, in its tools' _meta (proposal.PreviewKey), for the tools
+	// ApprovalPreview does not name.
+	ServerApprovalPreviews bool `yaml:"server_approval_previews"`
 	// Landlock, if set, restricts each instance to these trees and ports
 	// (and landlock.Base) with the Landlock LSM, a second wall behind the
 	// domain and the sandbox: the instance starts through mcp-landlock
@@ -1621,6 +1632,14 @@ func (b *Backend) Validate() error {
 			return fmt.Errorf("tool_notes: %s: empty note", tool)
 		case utf8.RuneCountInString(note) > MaxToolNote:
 			return fmt.Errorf("tool_notes: %s: longer than %d characters", tool, MaxToolNote)
+		}
+	}
+	for tool, preview := range b.ApprovalPreview {
+		switch {
+		case tool == "" || strings.TrimSpace(preview) == "":
+			return errors.New("approval_preview: a tool and its preview tool, by name")
+		case tool == preview:
+			return fmt.Errorf("approval_preview: %s: a tool is not its own preview", tool)
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(b.Env)) {

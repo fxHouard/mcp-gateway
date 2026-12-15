@@ -313,6 +313,13 @@ func (s *Session) decideModern(ctx context.Context, t *callTarget, decisionID st
 		}
 		return s.awaitApproval(ctx, t, in, dec, st.Approval, r)
 	}
+	// A new approval: the server's preview first (approval_preview). The
+	// rounds of an approval asked for already keep what it showed.
+	refusal, account := s.preview(ctx, t, in)
+	if refusal != "" {
+		return refusedByPreview(t, refusal), nil, in, nil
+	}
+	in.Preview = account
 	c, err := s.r.Broker.Channel(s, ask)
 	if err != nil {
 		return pep.Decision{Effect: pep.Deny, Reason: fmt.Sprintf("approval via %s required but not available", ask.Channel)}, nil, in, nil
