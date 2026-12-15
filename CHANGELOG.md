@@ -11,6 +11,49 @@ added by the pull request that makes the change. `tools/changelog show`
 prints them as the next release's section; a release writes them here.
 The sections below are released and stay as they are.
 
+## v2.2.3 — 2026-12-15
+
+Two sets of fixes. On SLES 15 SP7, the shipped AppArmor profiles allow
+what they were denied, and gateway-admin's doctor checks AppArmor
+instead of SELinux. On every host, the gateway speaks to a legacy MCP
+server the version that server supports, whatever version the agent
+speaks.
+
+Upgrading from 2.2.2 on SLES 15 SP7: if you edited
+`/etc/apparmor.d/local/mcp-server-exec`, the update keeps your file
+and installs the new one as `.rpmnew`. Carry its rules for `uptime`,
+`free` and `rpm` over by hand; the block that `mcp-gateway-admin exec
+apparmor` generated stays in your file. Elsewhere,
+`agents.max_version: 2025-11-25`, the workaround for #510, can go.
+
+### Fixed
+
+- SLES 15 SP7: AppArmor denials from the shipped profiles, which
+  `mcp-gateway-admin doctor` reported (#572). The gateway may read
+  `/etc/login.defs`: it had fallen back to the UID range
+  1000–60000 for sign-ins mapped to local accounts. gateway-admin's
+  doctor checked SELinux on SLES 15 SP7: its profile denied AppArmor's
+  `enabled` parameter, so it took AppArmor for disabled. Its profile now
+  allows the parameter. Where a profile denies it, a confined process
+  goes by its own label, and an unconfined one by the kernel's list of
+  active modules. A doctor that finds neither module no longer runs
+  SELinux's checks. Every server may use nscd's maps
+  and netconfig's `resolv.conf` for glibc's lookups, and the MIME types
+  (`/usr/share/mime/globs2`). In `local/mcp-server-exec`, `uptime` may
+  lock `/run/utmp`, `free` may read the kernel's release, and `rpm` may
+  look up accounts and hosts and read `/etc/rpm/` and `/etc/popt.d/`. If
+  you edited that file, the update installs the new one as `.rpmnew`;
+  carry these rules over by hand.
+- An agent on MCP 2026-07-28 without a handshake (Claude Code 2.1.x)
+  made the gateway speak 2026-07-28 to a legacy server behind it too.
+  The agent's protocol fields went along with each request, and
+  `mcp-http-connector` turned them into an `MCP-Protocol-Version`
+  header. A server that stops at 2025-11-25 refused it ("Unsupported
+  protocol version"), and each of its tools failed. The gateway now
+  speaks to a legacy server the version its `initialize` agreed on,
+  whatever the agent speaks. The workaround `agents.max_version:
+  2025-11-25` is no longer needed (#510).
+
 ## v2.2.2 — 2026-12-15
 
 Two fixes for SLES 15 SP7 with AppArmor, found right after 2.2.1.
