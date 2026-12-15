@@ -142,7 +142,7 @@ check_approval() {
 	# The console sends the browser to Keycloak's login form.
 	page=$("${b[@]}" -L "https://$NAME:9443/console/")
 	action=$(tr '\n' ' ' <<<"$page" | grep -o 'action="[^"]*login-actions/authenticate[^"]*"' | head -1 |
-		sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+		sed 's/^action="//; s/"$//; s/&amp;/\&/g') || true
 	[ -n "$action" ] || fail "no Keycloak login form: ${page:0:400}"
 	# alice signs in; Keycloak sends the browser back to the gateway.
 	page=$("${b[@]}" -L --data-urlencode username=alice --data-urlencode password=demo-alice "$action")
@@ -152,14 +152,15 @@ check_approval() {
 	# The approval waits on the page; decide it.
 	for _ in $(seq 30); do
 		page=$("${b[@]}" "https://$NAME:9443/approvals/")
-		id=$(grep -o 'href="/approvals/a-[^"]*"' <<<"$page" | head -1 | sed 's/^href="\/approvals\///; s/"$//')
+		# No match yet is no error (pipefail): poll again.
+		id=$(grep -o 'href="/approvals/a-[^"]*"' <<<"$page" | head -1 | sed 's/^href="\/approvals\///; s/"$//') || true
 		[ -n "$id" ] && break
 		sleep 2
 	done
 	[ -n "$id" ] || fail "no approval on the page: ${page:0:600}"
 	page=$("${b[@]}" "https://$NAME:9443/approvals/$id")
 	grep -q 'echo-stdio' <<<"$page" || fail "the approval is not echo-stdio's: ${page:0:600}"
-	csrf=$(grep -o 'name="csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"$//')
+	csrf=$(grep -o 'name="csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"$//') || true
 	# The page answers a decision with 303 to its inbox, which says what was done.
 	decided=$("${b[@]}" -L -H "Origin: https://$NAME:9443" --data-urlencode decision=approve \
 		--data-urlencode scope=once --data-urlencode "csrf=$csrf" "https://$NAME:9443/approvals/$id")
