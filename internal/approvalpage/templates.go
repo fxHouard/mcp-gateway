@@ -156,7 +156,9 @@ const layout = `{{define "top"}}<!doctype html>
 {{if .Impact}}<dt>Impact</dt><dd class="text">{{.Impact}}</dd>{{end}}
 {{if .Steps}}<dt>Steps</dt><dd><ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol></dd>{{end}}
 {{range $k, $v := .Context}}<dt>{{$k}}</dt><dd>{{$v}}</dd>{{end}}
-</dl></div>{{end}}{{end}}`
+</dl></div>{{end}}{{end}}
+{{define "preview"}}{{with .}}<h2>The server's account <span class="muted">(from its tool {{.Tool}}, not checked by the gateway)</span></h2>
+<div class="card proposal"><p class="text">{{.Text}}</p>{{if .Cut}}<p class="muted">(cut: the server said more)</p>{{end}}</div>{{end}}{{end}}`
 
 var pageTmpl = template.Must(template.New("page").Funcs(funcs).Parse(layout + `{{template "top" .}}<div class="card"><p>{{.Text}}</p>{{if .S}}<p><a href="/approvals/">Back to the approvals</a></p>{{end}}</div>{{template "bottom" .}}`))
 
@@ -198,6 +200,7 @@ var showTmpl = template.Must(template.New("show").Funcs(funcs).Parse(layout + `{
 {{if .P.Prompt}}<dt>Request</dt><dd>{{.P.Prompt}}</dd>{{end}}
 {{if .P.OverRate}}<dt>Asked because</dt><dd>the rate {{.P.OverRate}} was reached: approved, this call runs once</dd>{{end}}
 </dl></div>
+{{template "preview" .P.Preview}}
 {{template "proposal" .P.Proposal}}
 <h2>Arguments</h2>
 {{if .Args}}<div class="card"><pre>{{.Args}}</pre></div>{{else}}<p class="muted">Not shown (none, or the policy hides them).</p>{{end}}

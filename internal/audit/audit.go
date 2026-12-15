@@ -53,6 +53,9 @@ type Record struct {
 	// OverRate is the rate (obligation approval_over_rate) the call
 	// reached, which asked for an approval.
 	OverRate string
+	// PreviewOf names the tool whose approval a preview call (the
+	// definition's approval_preview) is made for; empty for other calls.
+	PreviewOf string
 	// IdempotencyKey is the client's key for the call (a repeat with it
 	// is answered from this call, event mcp-repeat).
 	IdempotencyKey string
@@ -134,6 +137,9 @@ func (a *Logger) Log(r Record) {
 	}
 	if r.OutsideScopes {
 		attrs = append(attrs, "outside_scopes", true)
+	}
+	if r.PreviewOf != "" {
+		attrs = append(attrs, "preview_of", r.PreviewOf)
 	}
 	if r.OverRate != "" {
 		attrs = append(attrs, "over_rate", r.OverRate)

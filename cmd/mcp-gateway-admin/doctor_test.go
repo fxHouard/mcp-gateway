@@ -363,3 +363,24 @@ func TestToolNotesResult(t *testing.T) {
 		t.Fatalf("unknown tools: %+v", r)
 	}
 }
+
+// approval_preview names tools the server offers, and previews it marks
+// read-only.
+func TestApprovalPreviewResult(t *testing.T) {
+	yes := true
+	tools := []inspect.Tool{{Name: "env_sync"}, {Name: "env_plan", Annotations: &inspect.Annotations{ReadOnlyHint: &yes}}, {Name: "env_check"}}
+	if r := approvalPreviewResult("broker", map[string]string{"env_sync": "env_plan"}, tools); r != nil {
+		t.Fatalf("a read-only preview: %+v", r)
+	}
+	r := approvalPreviewResult("broker", map[string]string{"env_sync": "env_check", "env_build": "env_plan", "env_drop": "env_gone"}, tools)
+	if r == nil || r.Status != doctor.Warn || r.Summary != "approval_preview of broker: 4 to check" {
+		t.Fatalf("%+v", r)
+	}
+	got := strings.Join(r.Details, "\n")
+	for _, want := range []string{"env_build: broker offers no such tool", "env_drop: its preview env_gone: broker offers no such tool",
+		"env_sync: its preview env_check is not marked read-only"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("details lack %q:\n%s", want, got)
+		}
+	}
+}

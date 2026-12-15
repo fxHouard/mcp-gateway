@@ -429,3 +429,13 @@ func TestApprovalsShowHidden(t *testing.T) {
 		t.Fatalf("rc %d: %s%s", rc, out, errs)
 	}
 }
+
+// "approvals show" prints the server's account (approval_preview).
+func TestApprovalsShowPreview(t *testing.T) {
+	api := newApprovalsAPI(t)
+	api.pending[0].Preview = &proposal.Preview{Tool: "env_sync_preview", Text: "3 bundles created\n1 removed"}
+	rc, out, _ := runApprovalsCmd(t, api, "", "approvals", "show", "a-7f3e9")
+	if rc != 0 || !strings.Contains(out, "The server's account (from its tool env_sync_preview, not checked by the gateway):\n  3 bundles created\n  1 removed") {
+		t.Fatalf("%d\n%s", rc, out)
+	}
+}

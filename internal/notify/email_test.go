@@ -447,3 +447,18 @@ func TestIncludeArgsHidden(t *testing.T) {
 		t.Fatalf("arguments:\n%s", msg)
 	}
 }
+
+// The mail shows the server's account (approval_preview), before the
+// agent's.
+func TestEmailPreview(t *testing.T) {
+	e, _ := NewEmail(config.Email{SMTP: "x:25", From: "gw@x", To: "{user}"}, fakePolicy{"user:alice"}, nil)
+	p := pending()
+	p.Preview = &proposal.Preview{Tool: "env_sync_preview", Text: "3 bundles created\n1 removed"}
+	msg := decoded(t, e.Message(p))
+	for _, want := range []string{"The server's account of the call (from its tool env_sync_preview, not checked by the gateway):",
+		"  3 bundles created\r\n  1 removed"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("mail lacks %q:\n%s", want, msg)
+		}
+	}
+}

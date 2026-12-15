@@ -268,6 +268,9 @@ type Pending struct {
 	// Proposal is the client's account of the call (its claim, marked
 	// client_supplied), if it sent one.
 	Proposal *proposal.Proposal `json:"proposal,omitempty"`
+	// Preview is the server's account of the call, from its preview tool
+	// (approval_preview), if it has one.
+	Preview *proposal.Preview `json:"preview,omitempty"`
 	// OverRate is the rate whose being reached asks for this approval
 	// (obligation approval_over_rate), if that is why.
 	OverRate string    `json:"over_rate,omitempty"`
@@ -646,8 +649,12 @@ func describe(in pep.Input, prompt string) string {
 		prompt = fmt.Sprintf("Allow %s/%s?", in.Resource.Server, in.Resource.Name)
 	}
 	args, _ := json.MarshalIndent(in.Args, "", "  ")
-	return fmt.Sprintf("[mcp-gateway] %s\n\nServer: %s\nTool: %s\nArguments:\n%s",
+	msg := fmt.Sprintf("[mcp-gateway] %s\n\nServer: %s\nTool: %s\nArguments:\n%s",
 		prompt, in.Resource.Server, in.Resource.Name, args)
+	if pv := in.Preview; pv != nil {
+		msg += fmt.Sprintf("\n\nThe server's account (from its tool %s, not checked by the gateway):\n%s", pv.Tool, pv.Text)
+	}
+	return msg
 }
 
 func formParams(in pep.Input, prompt string, scopes []string) ElicitParams {
@@ -778,6 +785,7 @@ func (b *Broker) addPending(in pep.Input, ask pep.AskSpec, c pep.Channel, waitin
 		if p.result == nil && sameRequest(p, in) {
 			p.Principal, p.Scopes, p.Channel, p.Prompt = in.Principal, ask.Scopes, c, ask.Prompt
 			p.Proposal = in.Proposal // the new attempt's account
+			p.Preview = in.Preview
 			p.OverRate = ask.OverRate
 			p.Expires = now.Add(ttl)
 			p.result = result
@@ -799,6 +807,7 @@ func (b *Broker) addPending(in pep.Input, ask pep.AskSpec, c pep.Channel, waitin
 		Name:      in.Resource.Name,
 		Args:      in.Args,
 		Proposal:  in.Proposal,
+		Preview:   in.Preview,
 		OverRate:  ask.OverRate,
 		Prompt:    ask.Prompt,
 		Scopes:    ask.Scopes,

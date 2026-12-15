@@ -721,7 +721,10 @@ rate of the obligation `approval_over_rate` whose being reached asked for
 it, chapter 6), and `proposal` if
 the call came with one: the client's account of it, `{"summary",
 "impact", "steps", "context", "warnings", "client_supplied": true}`
-(chapter 7, "The agent's account of a call"). Review items have
+(chapter 7, "The agent's account of a call"), and `preview` if the
+server's preview answered: the server's account of it, `{"tool", "text",
+"cut"}` (`cut` when the answer was longer than 1000 bytes; chapter 7,
+"The server's account of a call: previews"). Review items have
 `proposal` too.
 
 **Grant** fields: `id`, `sub`, `iss`, `uid`, `server`, `tool`, `scope`
@@ -748,6 +751,7 @@ Decision records (journal of `mcp-gateway.service`, `"audit": true`):
 | `args_hmac` | HMAC-SHA256 of the arguments (key: `/var/lib/mcp-gateway/audit.key`) |
 | `args` | the arguments, instead of `args_hmac`, with the obligation `audit: "full"` |
 | `reidentified` | number of pseudonyms replaced by original values in the arguments (obligation `reidentify`); `args`/`args_hmac` then describe the arguments as forwarded |
+| `preview_of` | for the call of a preview (`approval_preview`), the tool whose approval it was made for (chapter 7, "The server's account of a call: previews") |
 | `over_rate` | the rate (obligation `approval_over_rate`) the call reached, which asked for an approval |
 | `proposal_digest` | SHA-256 of the client's proposal for the call, if it sent one (chapter 7, "The agent's account of a call") |
 | `proposal` | the proposal itself, only with the obligation `audit: "full"` |

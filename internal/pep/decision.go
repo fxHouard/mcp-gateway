@@ -133,6 +133,11 @@ type Input struct {
 	// Proposal is the client's account of the call, for the approval it
 	// raises. Never part of the policy input: a client can say anything.
 	Proposal *proposal.Proposal `json:"-"`
+	// Preview is the server's account of the call, from its preview tool
+	// (approval_preview), for the approval it raises. Never part of the
+	// policy input either: policy decides on the call, not on what a
+	// server says of it.
+	Preview *proposal.Preview `json:"-"`
 }
 
 // PhaseDelivery is Input.Phase of a decision on delivering a result.

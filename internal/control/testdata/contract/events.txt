@@ -23,6 +23,10 @@ pending.expires
 pending.id
 pending.name
 pending.over_rate
+pending.preview
+pending.preview.cut
+pending.preview.text
+pending.preview.tool
 pending.principal
 pending.principal.cert
 pending.principal.cert.dns

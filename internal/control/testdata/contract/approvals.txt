@@ -8,6 +8,10 @@
 [].id
 [].name
 [].over_rate
+[].preview
+[].preview.cut
+[].preview.text
+[].preview.tool
 [].principal
 [].principal.cert
 [].principal.cert.dns

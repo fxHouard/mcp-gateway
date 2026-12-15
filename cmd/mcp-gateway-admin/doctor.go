@@ -749,6 +749,9 @@ func (d *doctorRun) servers() []doctor.Result {
 		if r := toolNotesResult(name, b.ToolNotes, res.Tools); r != nil {
 			rs = append(rs, *r)
 		}
+		if r := approvalPreviewResult(name, b.ApprovalPreview, res.Tools); r != nil {
+			rs = append(rs, *r)
+		}
 		if len(roleFiles) > 0 && !d.rbacBroken {
 			findings, err := inspect.CheckRoles(roleFiles, name, res)
 			if err != nil {
@@ -797,6 +800,38 @@ func toolNotesResult(name string, notes map[string]string, tools []inspect.Tool)
 	return &doctor.Result{Check: "tool notes " + name, Status: doctor.Warn,
 		Summary: fmt.Sprintf("tool_notes name tools %s does not offer: %s", name, strings.Join(unknown, ", ")),
 		Details: []string{fmt.Sprintf("its tools: mcp-gateway-admin inspect --server %s; fix the names in its definition", name)}}
+}
+
+// approvalPreviewResult reports an approval_preview that names a tool
+// server name does not offer, or a preview tool the server does not mark
+// read-only (readOnlyHint), or nil if there is none: a preview runs
+// before anyone approves the call, so it must change nothing.
+func approvalPreviewResult(name string, previews map[string]string, tools []inspect.Tool) *doctor.Result {
+	offered := map[string]inspect.Tool{}
+	for _, t := range tools {
+		offered[t.Name] = t
+	}
+	var details []string
+	for _, tool := range slices.Sorted(maps.Keys(previews)) {
+		preview := previews[tool]
+		if _, ok := offered[tool]; !ok {
+			details = append(details, tool+": "+name+" offers no such tool")
+		}
+		p, ok := offered[preview]
+		switch {
+		case !ok:
+			details = append(details, tool+": its preview "+preview+": "+name+" offers no such tool")
+		case p.Annotations == nil || p.Annotations.ReadOnlyHint == nil || !*p.Annotations.ReadOnlyHint:
+			details = append(details, tool+": its preview "+preview+" is not marked read-only (readOnlyHint): "+
+				"it runs before anyone approves the call, so be sure it changes nothing")
+		}
+	}
+	if len(details) == 0 {
+		return nil
+	}
+	return &doctor.Result{Check: "approval previews " + name, Status: doctor.Warn,
+		Summary: fmt.Sprintf("approval_preview of %s: %d to check", name, len(details)),
+		Details: append(details, fmt.Sprintf("its tools: mcp-gateway-admin inspect --server %s", name))}
 }
 
 // rolesResult reports role permissions naming tools that server name (at

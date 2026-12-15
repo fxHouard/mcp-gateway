@@ -306,6 +306,63 @@ the call is the agent's to say. A client may send that with a
 - A call that a grant allows (a `session` or duration scope) runs
   without anyone shown its proposal, as no one decides on it.
 
+## The server's account of a call: previews
+
+The agent's account is the one part of a request that a compromised
+agent controls. The server can say what a call will do without
+trusting the agent, and it often knows at once that a call would fail:
+a plan id that is stale, a build without a Containerfile, an image that
+operations do not allow. A server's definition can name, for a tool, a
+*preview*: another tool of the same server that changes nothing, which
+the gateway calls with the call's arguments before it asks anyone.
+
+```yaml
+# /etc/mcp-gateway/servers.d/broker.yaml
+name: broker
+url: https://broker.example.com/mcp
+approval_preview:
+  env_sync: env_sync_preview   # the tool: its preview
+```
+
+- **An error result** (`isError`) refuses the call at once. Nobody is
+  asked, and the agent gets the preview's text: "broker refused the
+  call before an approval was asked for: plan 57f7… is stale: validate
+  again". An approval for a call that cannot succeed only teaches
+  approvers to approve without reading.
+- **Any other result** is the server's account. Its text goes with the
+  approval wherever the approval is shown (the approval page, Cockpit,
+  `approvals show`, the client's form, the e-mail, the first line in the desktop
+  notification, `GET /v1/approvals` and the event stream as `"preview":
+  {"tool": …, "text": …}`). It is marked as the server's, from the named
+  tool, and shown before the agent's account. Plain text, at most 1000
+  bytes: control characters and bidirectional overrides are dropped, a
+  longer answer is cut and marked so.
+- **A call of its own.** Policy decides on the preview as on any call by
+  the principal, and it must allow it outright: a preview that would
+  need an approval, is denied or over a rate limit is not made, never
+  asked for. Its obligations apply to its result, and it is audited as
+  a call, its decision record marked `preview_of` with the tool it
+  previews. Policy never sees the account itself: it decides on the
+  call, not on what a server says of it.
+- **No preview, no harm.** A preview that cannot be made (not allowed,
+  the server fails or asks for input, no answer within 10 seconds)
+  leaves the approval as it would be without one, with no account.
+- **Once per approval:** a call that waits for an approval asked for
+  already (the rounds of an agent of MCP 2026-07-28, a retry that takes
+  the approval over) keeps what it showed. A call that a grant allows
+  needs no approval and no preview.
+
+The administrator vouches that a preview changes nothing: it runs before
+anyone approves the call. The doctor warns about a preview the server
+does not mark read-only (`readOnlyHint`), and about names the server
+does not offer.
+
+A server can name its previews itself, in a tool's `_meta` in its
+`tools/list`: `"_meta": {"io.github.sdrahn.mcp-gateway/approvalPreview":
+"env_sync_preview"}`. The gateway follows it only where the definition
+says `server_approval_previews: true`; `approval_preview` wins for the
+tools it names.
+
 ## Pending approvals across disconnects and restarts
 
 Pending approvals are written to `/var/lib/mcp-gateway/pending.json`.

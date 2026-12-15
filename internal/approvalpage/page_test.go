@@ -1002,3 +1002,23 @@ func TestCookiesNameTheReplica(t *testing.T) {
 		t.Errorf("another replica's login cookie: %d %s", resp.StatusCode, b)
 	}
 }
+
+// The approval page shows the server's account (approval_preview),
+// escaped, after the gateway's facts and before the agent's.
+func TestPreviewShown(t *testing.T) {
+	f := newFixture(t)
+	p := f.broker.pending["a-1"]
+	p.Preview = &proposal.Preview{Tool: "env_sync_preview", Text: "3 bundles <created>\n1 removed", Cut: true}
+	p.Proposal = &proposal.Proposal{Summary: "Sync the plan.", ClientSupplied: true}
+	f.broker.pending["a-1"] = p
+	_, body, _ := get(t, f.browser(t), f.srv.URL+"/approvals/a-1")
+	for _, want := range []string{"The server's account", "from its tool env_sync_preview, not checked by the gateway",
+		"3 bundles &lt;created&gt;\n1 removed", "cut: the server said more"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("page lacks %q:\n%s", want, body)
+		}
+	}
+	if i := strings.Index(body, "The server's account"); strings.Index(body, "Open until") > i || i > strings.Index(body, "The agent's account") {
+		t.Fatal("the server's account comes after the gateway's facts, before the agent's")
+	}
+}

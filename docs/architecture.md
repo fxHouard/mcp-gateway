@@ -510,6 +510,26 @@ Root may always decide. If OPA fails, nobody else may. The page shows
 the exact call: server, tool, arguments, principal, client, and the scopes
 the policy offered; nothing else can be chosen.
 
+**Previews: the server's account, and refusals before anyone is asked**
+(#511, #512). The agent's proposal is the one part of a request a
+compromised agent controls; the server can say what a call will do
+without trusting the agent, and often knows from the arguments alone
+that it would fail. A definition's `approval_preview` names, for a tool,
+another tool of the same server that changes nothing (the administrator
+vouches for it; `server_approval_previews` lets the server name it in the
+tool's `_meta`, `io.github.sdrahn.mcp-gateway/approvalPreview`). Before
+a call's approval is asked for, the gateway calls the preview with the
+call's arguments, as a call of the principal's: policy must allow it
+outright (a preview is never asked for), its obligations apply to its
+result, and it is audited, marked `preview_of`. An error result refuses
+the call with its text and asks no one; any other is shown with the
+approval as the server's account (`proposal.Preview`, plain text of at
+most 1000 bytes), before the agent's. Policy never sees the account, as
+it never sees the proposal. A preview that cannot be made (not allowed,
+failing, no answer in 10 s) leaves the approval as it would be without
+one: a preview can spare a person an approval, never let a call skip
+one.
+
 #### 5.6.2 Backend-initiated elicitation
 
 A backend may itself send `elicitation/create` to ask the user something.

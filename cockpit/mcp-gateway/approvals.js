@@ -156,6 +156,7 @@ function renderApprovals(pending) {
                el("dt", null, "Arguments"), el("dd", null, el("pre", null, shownJSON(p.args || {}))),
                el("dt", null, "Asked via"), el("dd", null, p.channel),
                el("dt", null, "Times out"), el("dd", null, relative(p.expires))),
+            previewBox(p.preview),
             proposalBox(p.proposal),
             actions);
         box.append(card);
@@ -181,6 +182,16 @@ function proposalBox(pr) {
         el("h4", null, "The agent's account ", el("span", { class: "muted" }, "(its own claim, not checked by the gateway)")),
         ...(pr.warnings || []).map(w => el("div", { class: "proposal-warning" }, "Warning from the agent: " + w)),
         el("dl", null, ...rows));
+}
+
+/* previewBox shows the server's account of a call, from its preview
+ * tool (approval_preview). */
+function previewBox(pv) {
+    if (!pv) return null;
+    return el("div", { class: "proposal" },
+        el("h4", null, "The server's account ", el("span", { class: "muted" }, "(from its tool " + pv.tool + ", not checked by the gateway)")),
+        el("div", { class: "pre-line" }, pv.text),
+        pv.cut ? el("div", { class: "muted" }, "(cut: the server said more)") : null);
 }
 
 function renderGrants(grants) {

@@ -474,7 +474,24 @@ func printApproval(w io.Writer, p broker.Pending) {
 	} else {
 		say(w, "Arguments: none (or left out by policy)")
 	}
+	printPreview(w, p.Preview)
 	printProposal(w, p.Proposal)
+}
+
+// printPreview shows the server's account of a call, from its preview
+// tool (approval_preview).
+func printPreview(w io.Writer, pv *proposal.Preview) {
+	if pv == nil {
+		return
+	}
+	say(w, "")
+	say(w, "The server's account (from its tool "+pv.Tool+", not checked by the gateway):")
+	for _, l := range strings.Split(pv.Text, "\n") {
+		say(w, "  "+l)
+	}
+	if pv.Cut {
+		say(w, "  (cut: the server said more)")
+	}
 }
 
 // printProposal shows the client's account of a call, set apart from the

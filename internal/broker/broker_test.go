@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/sdrahn/mcp-gateway/internal/audit"
 	"github.com/sdrahn/mcp-gateway/internal/pep"
 	"github.com/sdrahn/mcp-gateway/internal/principal"
+	"github.com/sdrahn/mcp-gateway/internal/proposal"
 )
 
 type fakeElicitor struct {
@@ -861,5 +863,18 @@ func TestRemoteApprover(t *testing.T) {
 	})
 	if b.MayApprove(ctx, Approver{Name: "zed", Remote: true, NoUID: true}, p) || asked == nil || asked.UID != nil {
 		t.Errorf("remote approver without uid: asked %+v", asked)
+	}
+}
+
+// A form approval's message has the server's account (approval_preview)
+// after the call.
+func TestDescribePreview(t *testing.T) {
+	in := pep.Input{Resource: pep.Resource{Server: "broker", Name: "env_sync"}, Args: map[string]any{"plan": "57f7"}}
+	if msg := describe(in, ""); strings.Contains(msg, "server's account") {
+		t.Fatalf("without a preview: %s", msg)
+	}
+	in.Preview = &proposal.Preview{Tool: "env_sync_preview", Text: "3 bundles created"}
+	if msg := describe(in, ""); !strings.HasSuffix(msg, "\n\nThe server's account (from its tool env_sync_preview, not checked by the gateway):\n3 bundles created") {
+		t.Fatalf("with a preview: %s", msg)
 	}
 }

@@ -1499,6 +1499,13 @@ func (s *Session) decide(ctx context.Context, t *callTarget, decisionID string) 
 		// outlast its session.
 		ask.Scopes = slices.DeleteFunc(slices.Clone(ask.Scopes), func(sc string) bool { return sc == "session" })
 	}
+	// The server's preview (approval_preview): a refusal ends the call
+	// before anyone is asked, an account goes with the approval.
+	refusal, account := s.preview(ctx, t, in)
+	if refusal != "" {
+		return refusedByPreview(t, refusal), nil, in
+	}
+	in.Preview = account
 	if s.noWait() {
 		// Answered at once, if the approval goes out of band
 		// (approvals.no_wait; nowait.go).

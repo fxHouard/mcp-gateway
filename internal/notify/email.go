@@ -374,6 +374,18 @@ func (e *Email) Message(p broker.Pending) []byte {
 	}
 	line("  Times out:  %s", p.Expires.Local().Format(time.RFC1123))
 	line("")
+	if pv := p.Preview; pv != nil {
+		// The server's account, from its preview tool (approval_preview).
+		line("The server's account of the call (from its tool %s, not checked by the gateway):", pv.Tool)
+		line("")
+		for _, l := range strings.Split(pv.Text, "\n") {
+			line("  %s", l)
+		}
+		if pv.Cut {
+			line("  (cut: the server said more)")
+		}
+		line("")
+	}
 	if pr := p.Proposal; pr != nil {
 		// The client's account, set apart from the gateway's facts above.
 		line("The agent's own account of the call (its claim, not checked by the gateway):")

@@ -84,6 +84,11 @@ type event struct {
 			Summary  string   `json:"summary"`
 			Warnings []string `json:"warnings"`
 		} `json:"proposal"`
+		// Preview is the server's account of the call (approval_preview).
+		Preview *struct {
+			Tool string `json:"tool"`
+			Text string `json:"text"`
+		} `json:"preview"`
 	} `json:"pending"`
 	Notice *struct {
 		Principal struct {
@@ -186,6 +191,10 @@ func (a *Agent) handle(ev event) {
 		body := fmt.Sprintf("%s wants to run %s on %s.", who, p.Name, p.Server)
 		if p.Principal.Client.Name != "" {
 			body += "\nClient: " + p.Principal.Client.Name
+		}
+		if pv := p.Preview; pv != nil && pv.Text != "" {
+			text, _, _ := strings.Cut(pv.Text, "\n")
+			body += "\nThe server says: " + text
 		}
 		if pr := p.Proposal; pr != nil && pr.Summary != "" {
 			body += "\nThe agent says (unchecked): " + pr.Summary
