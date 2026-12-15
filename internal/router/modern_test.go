@@ -280,6 +280,28 @@ func TestWithMeta(t *testing.T) {
 	}
 }
 
+func TestWithoutProtocolMeta(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"name":"x","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","progressToken":"p1"}}`: `{"_meta":{"progressToken":"p1"},"name":"x"}`,
+		`{"name":"x","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}`:                      `{"name":"x"}`,
+		`{"name":"x","_meta":{"progressToken":"p1"}}`:                                                        `{"name":"x","_meta":{"progressToken":"p1"}}`,
+		`{"name":"x"}`: `{"name":"x"}`,
+		`[1]`:          `[1]`,
+	} {
+		out, err := withoutProtocolMeta(json.RawMessage(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		if string(raw) != want {
+			t.Errorf("%s: got %s, want %s", in, raw, want)
+		}
+	}
+	if out, err := withoutProtocolMeta(nil); out != nil || err != nil {
+		t.Fatalf("nil: %v %v", out, err)
+	}
+}
+
 func TestCompleteResult(t *testing.T) {
 	if raw, ir := completeResult(json.RawMessage(`{"resultType":"complete","content":[]}`)); ir || string(raw) != `{"content":[]}` {
 		t.Fatalf("complete: %s %v", raw, ir)
