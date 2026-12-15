@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,8 +39,26 @@ func TestPlanExecShipped(t *testing.T) {
 		t.Fatalf("%d commands", len(cmds))
 	}
 	plan, notes := planExec("mcp-server-exec", cmds, shippedExecRules(t), nil, nil, nil)
-	if len(plan) != 0 || len(notes) != 0 {
-		t.Errorf("plan %+v, notes %q", plan, notes)
+	if len(plan) != 0 || len(notes) != len(cmds) {
+		t.Fatalf("plan %+v, notes %q", plan, notes)
+	}
+	// Each is named, with the child profile it runs in (#565).
+	for _, n := range notes {
+		if !strings.Contains(n, "outside the generated block, which this leaves alone; if the command is refused, widen the profile mcp-server-exec//") {
+			t.Errorf("note %q", n)
+		}
+	}
+}
+
+// A shell's ${VAR} is no placeholder; exec's {name} is (#565).
+func TestFillPlaceholders(t *testing.T) {
+	script := `rpm -q --whatprovides "${PROVIDEVERSION}" {package}`
+	out, missing := fillPlaceholders([]string{"/usr/bin/sh", "-c", script}, map[string]string{"package": "mcp-gateway"})
+	if missing != "" || out[2] != `rpm -q --whatprovides "${PROVIDEVERSION}" mcp-gateway` {
+		t.Errorf("%q, missing %q", out, missing)
+	}
+	if _, missing := fillPlaceholders([]string{"/usr/bin/rpm", "-q", "{package}", "{other}"}, nil); missing != "package" {
+		t.Errorf("missing %q", missing)
 	}
 }
 
@@ -59,7 +78,9 @@ func TestPlanExecOwnCommands(t *testing.T) {
 	rules := append(shippedExecRules(t), doctor.ExecRule{Path: "/usr/bin/id", Perms: "Cx", Target: "id"})
 	learnt := map[string][]string{"exec/pressure_stall": {"  /proc/pressure/cpu r,", "  /usr/bin/cat ix,"}}
 	plan, notes := planExec("mcp-server-exec", cmds, rules, []string{"uname", "cat-os-release"}, learnt, nil)
-	if len(notes) != 1 || !strings.Contains(notes[0], `exec/old (/usr/bin/id): its rule "/usr/bin/id Cx -> id," outside the generated block fails under no_new_privs`) {
+	if !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.Contains(n, `exec/old (/usr/bin/id): its rule "/usr/bin/id Cx -> id," outside the generated block fails under no_new_privs`)
+	}) {
 		t.Errorf("notes %q", notes)
 	}
 	if len(plan) != 5 {

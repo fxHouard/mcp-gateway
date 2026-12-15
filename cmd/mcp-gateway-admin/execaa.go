@@ -246,9 +246,15 @@ func planExec(prof string, cmds []execCommandDef, rules []doctor.ExecRule, taken
 		prog := cmd.Argv[0]
 		label := cmd.Server + "/" + cmd.Name
 		if ms := matches(prog); len(ms) > 0 {
-			if !slices.ContainsFunc(ms, func(r doctor.ExecRule) bool { return r.UnderNoNewPrivs() == "" }) {
+			i := slices.IndexFunc(ms, func(r doctor.ExecRule) bool { return r.UnderNoNewPrivs() == "" })
+			if i < 0 {
 				notes = append(notes, fmt.Sprintf("%s (%s): its rule \"%s,\" outside the generated block fails under no_new_privs: %s; change it (chapter 4), or remove it and run this again",
 					label, prog, ms[0], ms[0].UnderNoNewPrivs()))
+			} else {
+				// Rules are per program: the command runs under the
+				// program's rule, which this run leaves alone (#565).
+				notes = append(notes, fmt.Sprintf("%s (%s): runs under the rule \"%s,\" outside the generated block, which this leaves alone; if the command is refused, widen %s",
+					label, prog, ms[i], ruleChild(ms[i])))
 			}
 			continue
 		}
@@ -338,6 +344,15 @@ func quotePath(p string) string {
 		return `"` + p + `"`
 	}
 	return p
+}
+
+// ruleChild names where a rule runs its program: its child profile, or
+// the server's own profile (ix).
+func ruleChild(r doctor.ExecRule) string {
+	if t := strings.TrimPrefix(r.Target, "&"); t != "" {
+		return "the profile " + t
+	}
+	return "the server's profile"
 }
 
 // envProgramIndex is the index, in env's arguments, of the program it
@@ -555,7 +570,26 @@ func commandByLabel(cmds []execCommandDef, label string) execCommandDef {
 // records are its own, also when they arrive late.
 var learnRuns int
 
-var placeholder = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+// placeholder is mcp-server-exec's: lower-case names only, so that a
+// shell's ${VAR} in a script argument is no placeholder (#565).
+var placeholder = regexp.MustCompile(`\{([a-z][a-z0-9_]*)\}`)
+
+// fillPlaceholders fills argv's placeholders with args, or returns the
+// first that has no value.
+func fillPlaceholders(argv []string, args map[string]string) (out []string, missing string) {
+	out = make([]string, len(argv))
+	for i, a := range argv {
+		out[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string {
+			name := m[1 : len(m)-1]
+			v, ok := args[name]
+			if !ok && missing == "" {
+				missing = name
+			}
+			return v
+		})
+	}
+	return out, missing
+}
 
 // learnCommand runs a read-only command once, as c.user, under a
 // temporary profile of abstractions/base in complain mode, and returns
@@ -565,20 +599,9 @@ func (c *execAACmd) learnCommand(cmd execCommandDef) (rules, notes []string) {
 	if !cmd.ReadOnly {
 		return nil, []string{label + " is not read_only: -learn does not run it"}
 	}
-	argv := make([]string, len(cmd.Argv))
-	for i, a := range cmd.Argv {
-		missing := ""
-		argv[i] = placeholder.ReplaceAllStringFunc(a, func(m string) string {
-			name := m[1 : len(m)-1]
-			v, ok := c.args[name]
-			if !ok {
-				missing = name
-			}
-			return v
-		})
-		if missing != "" {
-			return nil, []string{fmt.Sprintf("%s: -learn needs a value for {%s}: -arg %s=VALUE", label, missing, missing)}
-		}
+	argv, missing := fillPlaceholders(cmd.Argv, c.args)
+	if missing != "" {
+		return nil, []string{fmt.Sprintf("%s: -learn needs a value for {%s}: -arg %s=VALUE", label, missing, missing)}
 	}
 	systemdRun, err := syscmd.Path("systemd-run")
 	if err != nil {
