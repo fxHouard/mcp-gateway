@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"io"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -28,8 +29,24 @@ func Detect() string {
 	if SELinuxEnabled() {
 		return SELinux
 	}
-	b, err := os.ReadFile(apparmorEnabled)
-	if err == nil && appArmorOn(b) {
+	return detectAppArmor(os.ReadFile, CurrentAppArmorLabel)
+}
+
+// detectAppArmor returns AppArmor when the kernel says it is enabled.
+// A profile may deny the parameter (the gateway's own profiles allow it):
+// then a process confined by AppArmor knows it is, from its own label,
+// and the kernel's list of active modules decides for one that is not.
+func detectAppArmor(read func(string) ([]byte, error), label func() (string, error)) string {
+	if b, err := read(apparmorEnabled); err == nil {
+		if appArmorOn(b) {
+			return AppArmor
+		}
+		return None
+	}
+	if l, err := label(); err == nil && l != "" && l != "unconfined" {
+		return AppArmor
+	}
+	if b, err := read("/sys/kernel/security/lsm"); err == nil && slices.Contains(strings.Split(strings.TrimSpace(string(b)), ","), AppArmor) {
 		return AppArmor
 	}
 	return None

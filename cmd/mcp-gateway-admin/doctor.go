@@ -301,10 +301,14 @@ func (d *doctorRun) run(configPath string) []doctor.Result {
 		}
 	}
 	add(d.servers()...)
-	if d.module == supervisor.ModuleAppArmor {
+	switch d.module {
+	case supervisor.ModuleAppArmor:
 		add(d.apparmor()...)
-	} else {
+	case supervisor.ModuleSELinux:
 		add(d.selinux()...)
+	default:
+		add(doctor.Result{Check: "security module", Status: doctor.Skip,
+			Summary: "neither SELinux nor AppArmor confines the servers on this host: no denials to read"})
 	}
 	add(doctor.LandlockSuspects(d.backends, d.failed, d.module, d.denied, d.denialsRead)...)
 	add(doctor.LiteralSecrets(d.selected())...)
