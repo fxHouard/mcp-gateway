@@ -36,13 +36,13 @@
   }
 
   /usr/bin/uptime mr,
-  /{,var/}run/utmp r,
+  /{,var/}run/utmp rk,
   /usr/bin/uptime Pix -> &mcp-server-exec//uptime,
   profile uptime {
     include <abstractions/base>
     /usr/bin/uptime mr,
     @{PROC}/{uptime,loadavg} r,
-    /{,var/}run/utmp r,
+    /{,var/}run/utmp rk,
   }
 
   /usr/bin/free mr,
@@ -51,6 +51,7 @@
     include <abstractions/base>
     /usr/bin/free mr,
     @{PROC}/meminfo r,
+    @{PROC}/sys/kernel/osrelease r,
   }
 
   /usr/bin/df mr,
@@ -76,10 +77,14 @@
   /usr/lib/sysimage/rpm/** rk,
   /var/lib/rpm/** rk,
   /usr/bin/rpm Pix -> &mcp-server-exec//rpm-query,
-  profile rpm-query {
+  profile rpm-query flags=(attach_disconnected) {
     include <abstractions/base>
+    # Accounts and hosts (nscd, /etc/host.conf, resolv.conf); the network
+    # stays denied by mcp-server-exec.
+    include <abstractions/nameservice>
     /usr/bin/rpm mr,
-    /etc/rpm/** r,
+    /etc/rpm/{,**} r,
+    /etc/popt.d/{,**} r,
     /usr/lib/rpm/** r,
     /usr/lib/sysimage/rpm/** rk,
     /var/lib/rpm/** rk,

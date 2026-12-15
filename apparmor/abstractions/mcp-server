@@ -20,6 +20,15 @@
   /sys/kernel/mm/transparent_hugepage/** r,
   /sys/devices/system/cpu/** r,
 
+  # glibc's lookups of accounts and hosts: nscd (SUSE runs it) hands out
+  # its maps, netconfig writes resolv.conf; /etc is mcp-server-etc's. Go's
+  # mime package reads the MIME types at start.
+  @{run}/nscd/socket rw,
+  /{var/lib,var/cache,run}/nscd/{passwd,group,services,hosts,netgroup} r,
+  @{run}/nscd/db* r,
+  @{run}/netconfig/resolv.conf r,
+  /usr/share/mime/globs2 r,
+
   # Its credentials ($CREDENTIALS_DIRECTORY, the unit's own only: systemd
   # mounts them). The system's configuration is abstractions/mcp-server-etc,
   # which a profile includes unless it overrides file permissions.
