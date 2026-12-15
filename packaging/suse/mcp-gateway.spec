@@ -33,7 +33,7 @@
 %endif
 
 Name:           mcp-gateway
-Version:        2.2.1
+Version:        2.2.2
 Release:        0
 Summary:        Policy-enforcing gateway for MCP servers
 # MIT for mcp-gateway; the others for the vendored Go modules linked in.
