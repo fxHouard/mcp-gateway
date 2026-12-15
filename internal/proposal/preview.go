@@ -37,13 +37,13 @@ type Preview struct {
 // characters (but line breaks and tabs) and bidirectional overrides
 // dropped, at most MaxPreview bytes. Nil if nothing is left.
 func NewPreview(tool, text string) *Preview {
-	text = strings.ToValidUTF8(text, "�")
+	text = strings.ToValidUTF8(text, "\uFFFD")
 	var b strings.Builder
 	for _, r := range text {
 		switch {
 		case r == '\n' || r == '\t':
-		case unicode.IsControl(r), r == ' ', r == ' ',
-			r >= '‪' && r <= '‮', r >= '⁦' && r <= '⁩':
+		case unicode.IsControl(r), r == '\u2028', r == '\u2029',
+			r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
 			continue
 		}
 		b.WriteRune(r)
