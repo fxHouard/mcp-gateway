@@ -42,7 +42,7 @@ check "the kernel has AppArmor enabled" grep -qx Y /sys/module/apparmor/paramete
 check "the kernel has Landlock" grep -qw landlock /sys/kernel/security/lsm
 
 # What the package's %post does where apparmor.service runs.
-profiles="mcp-gateway mcp-opa mcp-policy-render mcp-server-generic mcp-server-http mcp-server-oauth mcp-server-fs mcp-server-exec mcp-server-systemd"
+profiles="mcp-gateway mcp-opa mcp-policy-render mcp-server-admin mcp-server-generic mcp-server-http mcp-server-oauth mcp-server-fs mcp-server-exec mcp-server-systemd"
 for p in $profiles; do
 	check "profile $p loads" apparmor_parser -r -W "/etc/apparmor.d/$p"
 	check "profile $p is loaded, enforcing" grep -qx "$p (enforce)" /sys/kernel/security/apparmor/profiles
@@ -63,6 +63,7 @@ roles:
       - {server: exec, tool: system_info}
       - {server: exec, tool: os_release}
       - {server: exec, tool: who}
+      - {server: gateway-admin, tool: doctor}
 bindings:
   users:
     alice: [tester]
@@ -179,6 +180,22 @@ client=$!
 check "alice's who runs under the generated rules" eventually 15 grep -q '"id":2.*uid=' /tmp/who.out
 wait "$client"
 cat /tmp/who.out >&2
+# gateway-admin runs in its own profile (#568), which reads the
+# gateway's configuration: its doctor gets past the configuration.
+{
+	req '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"sle15-test","version":"1"}}}' \
+		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"doctor","arguments":{}}}'
+	sleep 30
+} | runuser -u alice -- mcp-connect --server gateway-admin >/tmp/admin.out 2>&1 &
+client=$!
+check "gateway-admin's doctor answers" eventually 40 grep -q '"id":2' /tmp/admin.out
+check "and reads the configuration" \
+	bash -c 'grep "\"id\":2" /tmp/admin.out | grep -q "configuration" && ! grep "\"id\":2" /tmp/admin.out | grep -q "configuration: open .*permission denied"'
+check "the kernel refused gateway-admin nothing under /etc/mcp-gateway" \
+	bash -c '! dmesg | grep "apparmor=\"DENIED\"" | grep "profile=\"mcp-server-admin\"" | grep -q "name=\"/etc/mcp-gateway/[^c]"'
+wait "$client"
+grep '"id":2' /tmp/admin.out | cut -c1-2000 >&2
 # -learn runs a shell command once in a temporary profile in complain
 # mode. (What it learns depends on the audit records reaching the
 # journal, see profile below.)

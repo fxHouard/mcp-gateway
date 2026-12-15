@@ -112,7 +112,7 @@ func appArmorProfileFix(p string) []string {
 // test keeps the list current).
 var shippedProfiles = []string{
 	"mcp-gateway", "mcp-opa", "mcp-policy-render",
-	"mcp-server-exec", "mcp-server-fs", "mcp-server-generic", "mcp-server-http", "mcp-server-oauth",
+	"mcp-server-admin", "mcp-server-exec", "mcp-server-fs", "mcp-server-generic", "mcp-server-http", "mcp-server-oauth",
 	"mcp-server-restarts", "mcp-server-storage", "mcp-server-systemd",
 }
 

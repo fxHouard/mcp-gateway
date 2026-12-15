@@ -1094,7 +1094,10 @@ start (`internal/lsm`) and uses the entry of a definition's
   the shadow files (every profile but `mcp-server-storage`'s);
   `abstractions/mcp-server-no-gateway-etc` denies the gateway's
   configuration (every profile but `mcp-server-exec`'s, which reads its
-  commands in `exec.d` and denies the rest itself).
+  commands in `exec.d` and denies the rest itself, and
+  `mcp-server-admin`'s: gateway-admin, as `mcpsrv_admin_t`, reads the
+  configuration without the credentials and the bundle's signing key,
+  OPA's rendering of the role data and the logs, #568).
 - **exec** runs each command in a child profile of its own, stacked on
   `mcp-server-exec` (`Pix -> &mcp-server-exec//<child>`): the server
   runs with `no_new_privs`, under which AppArmor refuses a plain
