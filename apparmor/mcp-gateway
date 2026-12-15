@@ -47,6 +47,8 @@ profile mcp-gateway /usr/bin/mcp-gateway flags=(attach_disconnected,mediate_dele
   # and the branding of its pages.
   /usr/** r,
   /etc/os-release r,
+  # The range of people's accounts a sign-in may map to (UID_MIN, UID_MAX).
+  /etc/login.defs r,
 
   # State, logs, sockets, the credentials it writes for systemd.
   /var/lib/mcp-gateway/ rw,
