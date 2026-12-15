@@ -302,7 +302,9 @@ none.
 | `--config FILE` | the gateway configuration |
 
 From the command files alone it knows the program, its fixed path
-arguments (`/etc/os-release`: read) and the program `env` runs. A
+arguments (`/etc/os-release`: read), its working directory (`dir`,
+which a program may open, as `rpm` does: read) and the program `env`
+runs. `--learn` runs a command in its `dir` too. A
 program run by a command that has a rule of its own in the server's
 profile (a shell script's `cat`, with the shipped rule) is confined by
 its own child profile too; the block says so.
