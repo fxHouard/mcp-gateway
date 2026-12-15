@@ -11,6 +11,38 @@ added by the pull request that makes the change. `tools/changelog show`
 prints them as the next release's section; a release writes them here.
 The sections below are released and stay as they are.
 
+## v2.2.2 — 2026-12-15
+
+Two fixes for SLES 15 SP7 with AppArmor, found right after 2.2.1.
+Nothing changes on a host with SELinux (SLES 16, Leap 16).
+
+Upgrading from 2.2.1 on SLES 15 SP7: the update loads the new profile
+`mcp-server-admin`; gateway-admin's next instance runs in it. If you
+wrote rules with `mcp-gateway-admin exec apparmor --learn`, run it
+again: commands whose scripts use shell variables (`${VAR}`) and
+commands with a `dir` get theirs now.
+
+### Fixed
+
+- SLES 15 SP7: the gateway-admin server's doctor failed at once
+  ("open /etc/mcp-gateway/gateway.d: permission denied"): with no
+  AppArmor profile of its own it ran in `mcp-server-generic`, which
+  denies the gateway's configuration. It now runs in `mcp-server-admin`
+  (in `mcp-gateway-apparmor`), as `mcpsrv_admin_t`: the configuration
+  without the credentials and the bundle's signing key, OPA's rendering
+  of the role data, the journal and the audit log, `systemctl` (#568).
+- `mcp-gateway-admin exec apparmor --learn` took a shell's `${VAR}` in
+  a script argument for a placeholder and did not run the command
+  without an `-arg` for it; placeholders are exec's, `{name}` in lower
+  case, only. A command whose program already has a rule outside the
+  generated block (the shipped `df`, `free`, `rpm`, …) is now named,
+  with the child profile it runs in, which to widen if the command is
+  refused; it was left out without a word. A command's working
+  directory (`dir`), which `rpm` opens ("Unable to open current
+  directory: Permission denied"), gets a rule, or for a command left to
+  an existing rule, the note names it; `--learn` runs a command in its
+  `dir` (#565).
+
 ## v2.2.1 — 2026-12-14
 
 Fixes and completions for SLES 15 SP7 with AppArmor, measured on SP7
