@@ -1,0 +1,57 @@
+# AppArmor profile for the server gateway-admin (mcp-gateway-admin
+# serve), as mcpsrv_admin_t: the doctor's checks, the configuration with
+# secrets masked, audit records and AppArmor's denials, for an agent
+# debugging the gateway's setup. It reads the gateway's configuration,
+# not its credentials or the bundle's signing key, OPA's rendering of the
+# role data and the logs; it changes nothing, and like every server it
+# reaches neither the gateway's state and sockets nor OPA (#568).
+
+abi <abi/3.0>,
+include <tunables/global>
+
+profile mcp-server-admin flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/mcp-server>
+  include <abstractions/mcp-server-etc>
+
+  /usr/{bin,sbin}/mcp-gateway-admin mrix,
+
+  # The gateway's configuration, shipped and the administrator's; not its
+  # credentials, nor the bundle's signing key.
+  /etc/mcp-gateway/ r,
+  /etc/mcp-gateway/** r,
+  deny /etc/mcp-gateway/credentials/** rwklx,
+  deny /etc/mcp-gateway/bundle/signing.pem rwklx,
+  /usr/etc/mcp-gateway/{,**} r,
+  /usr/share/mcp-gateway/{,**} r,
+  /usr/share/polkit-1/rules.d/{,**} r,
+
+  # The doctor compares the role data with OPA's rendering of it.
+  /run/mcp-opa/rbac/{,**} r,
+
+  # The journal and the audit log (journalctl, ausearch).
+  /usr/bin/journalctl mrix,
+  /var/log/journal/{,**} r,
+  /run/log/journal/{,**} r,
+  /usr/sbin/ausearch mrix,
+  /var/log/audit/{,**} r,
+
+  # systemctl is-active and show: the gateway's units, through systemd's
+  # and D-Bus's sockets; getent: accounts and groups.
+  /usr/bin/systemctl mrix,
+  /run/systemd/private rw,
+  /run/systemd/{,**} r,
+  /run/dbus/system_bus_socket rw,
+  /usr/bin/getent mrix,
+
+  # The kernel's security modules, the loaded AppArmor profiles, and its
+  # command line (the doctor's lsm= line).
+  /sys/kernel/security/ r,
+  /sys/kernel/security/lsm r,
+  /sys/kernel/security/apparmor/{,**} r,
+  @{PROC}/cmdline r,
+
+  deny network inet,
+  deny network inet6,
+
+  include if exists <local/mcp-server-admin>
+}
