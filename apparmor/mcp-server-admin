@@ -48,6 +48,7 @@ profile mcp-server-admin flags=(attach_disconnected,mediate_deleted) {
   /sys/kernel/security/ r,
   /sys/kernel/security/lsm r,
   /sys/kernel/security/apparmor/{,**} r,
+  /sys/module/apparmor/parameters/enabled r,
   @{PROC}/cmdline r,
 
   deny network inet,

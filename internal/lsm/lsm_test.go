@@ -1,6 +1,7 @@
 package lsm
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,40 @@ func TestDetect(t *testing.T) {
 	case SELinux, AppArmor, None:
 	default:
 		t.Errorf("Detect() = %q", m)
+	}
+}
+
+// A profile that denies AppArmor's parameter does not make AppArmor
+// look disabled (#572).
+func TestDetectAppArmor(t *testing.T) {
+	denied := errors.New("permission denied")
+	files := func(m map[string]string) func(string) ([]byte, error) {
+		return func(p string) ([]byte, error) {
+			if s, ok := m[p]; ok {
+				return []byte(s), nil
+			}
+			return nil, denied
+		}
+	}
+	label := func(l string, err error) func() (string, error) {
+		return func() (string, error) { return l, err }
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		label func() (string, error)
+		want  string
+	}{
+		{"enabled", map[string]string{apparmorEnabled: "Y\n"}, label("unconfined", nil), AppArmor},
+		{"disabled", map[string]string{apparmorEnabled: "N\n", "/sys/kernel/security/lsm": "lockdown,capability,apparmor"}, label("unconfined", nil), None},
+		{"denied, confined", nil, label("mcp-server-admin (enforce)", nil), AppArmor},
+		{"denied, unconfined, active", map[string]string{"/sys/kernel/security/lsm": "lockdown,capability,landlock,apparmor,bpf\n"}, label("unconfined", nil), AppArmor},
+		{"denied, no label, inactive", map[string]string{"/sys/kernel/security/lsm": "lockdown,capability,bpf"}, label("", denied), None},
+		{"nothing readable", nil, label("", denied), None},
+	} {
+		if got := detectAppArmor(files(c.files), c.label); got != c.want {
+			t.Errorf("%s: detectAppArmor() = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
