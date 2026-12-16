@@ -1089,8 +1089,14 @@ func newWebhooks(log *slog.Logger, gw *config.Gateway, b *broker.Broker, auditLo
 		if len(secret) < config.MinWebhookSecret {
 			return nil, fmt.Errorf("approvals.webhooks[%d].secret_file: %s holds %d characters, fewer than %d", i, w.SecretFile, len(secret), config.MinWebhookSecret)
 		}
-		h.Hooks = append(h.Hooks, webhook.Hook{Name: w.Name, URL: w.URL, Secret: []byte(secret),
-			IncludeArgs: w.IncludeArgs, Servers: w.Servers, LocalAccounts: w.LocalAccounts})
+		hook := webhook.Hook{Name: w.Name, URL: w.URL, Secret: []byte(secret),
+			IncludeArgs: w.IncludeArgs, Servers: w.Servers, LocalAccounts: w.LocalAccounts}
+		if w.CAFile != "" {
+			if hook.Client, err = authn.WithCA(h.Client, w.CAFile); err != nil {
+				return nil, fmt.Errorf("approvals.webhooks[%d].%w", i, err)
+			}
+		}
+		h.Hooks = append(h.Hooks, hook)
 		cb := strings.ReplaceAll(h.Callback, "{name}", w.Name)
 		if cb == "" {
 			cb = "none (no HTTP listener)"

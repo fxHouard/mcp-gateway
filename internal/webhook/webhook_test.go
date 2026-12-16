@@ -405,6 +405,41 @@ func TestCallbackServers(t *testing.T) {
 
 // Posts follow no redirect: it would take the signed body (and with
 // include_args the arguments) elsewhere.
+func TestHookClient(t *testing.T) {
+	firstRetry = 10 * time.Millisecond
+	chat, got := receiver(t, 0)
+	// The hooks' client does not trust the receiver; the hook's does.
+	h := &Hooks{Client: &http.Client{}}
+	if err := h.Send(context.Background(), &Hook{Name: "chat", URL: chat.URL, Secret: secret}, Event{Type: "ping"}); err == nil {
+		t.Fatal("posted with a client that does not trust the receiver")
+	}
+	if err := h.Send(context.Background(), &Hook{Name: "chat", URL: chat.URL, Secret: secret, Client: chat.Client()}, Event{Type: "ping"}); err != nil {
+		t.Fatalf("with the hook's client: %v", err)
+	}
+	if r := next(t, got); r.kind != "ping" {
+		t.Errorf("event %q", r.kind)
+	}
+
+	// The hook's client does not follow redirects either.
+	elsewhere, stolen := receiver(t, 0)
+	redirecting := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/stolen", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+	err := h.Send(context.Background(), &Hook{Name: "chat", URL: redirecting.URL, Secret: secret, Client: redirecting.Client()}, Event{Type: "ping"})
+	if err == nil || !strings.Contains(err.Error(), "redirects are not followed") {
+		t.Errorf("err %v", err)
+	}
+	select {
+	case r := <-stolen:
+		t.Errorf("the redirect was followed: %s", r.body)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if redirecting.Client().CheckRedirect != nil {
+		t.Error("the hook's client was changed, not copied")
+	}
+}
+
 func TestNoRedirects(t *testing.T) {
 	firstRetry = 10 * time.Millisecond
 	elsewhere, got := receiver(t, 0)

@@ -903,6 +903,8 @@ func TestWebhooks(t *testing.T) {
 		hook("chat", "http://hooks.example.com/x", "/s"):                      "url:",
 		hook("chat", "https://h/x", "s"):                                      "secret_file: must be an absolute path",
 		hook("chat", "https://h/x", "/s") + "      servers: [\"\"]\n":         "empty server name",
+		hook("chat", "https://h/x", "/s") + "      ca_file: c\n":              "ca_file: must be an absolute path",
+		hook("chat", "http://localhost/x", "/s") + "      ca_file: /c\n":      "ca_file: only for an https:// url",
 	} {
 		content = "approvals:\n  webhooks:\n" + content
 		if _, err := LoadGateway(writeFile(t, t.TempDir(), "gateway.yaml", content)); err == nil || !strings.Contains(err.Error(), want) {

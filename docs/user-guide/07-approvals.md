@@ -715,6 +715,10 @@ def callback_signature(secret: bytes, body: bytes) -> str:
 
 Under SELinux the gateway reaches HTTP ports (80, 443, 8080, 8443 and
 the like) only; a receiver elsewhere needs its port labeled `http_port_t`.
+A receiver whose certificate a private CA signed (a cluster's, a
+company's) is trusted with `ca_file`: the CA certificates (PEM) it may
+chain to, besides the system's. The doctor's ping uses them too.
+
 Receivers are reached directly, not through a proxy, and redirects are
 not followed (a post would take its signature, and with `include_args`
 the arguments, elsewhere): `url` names the receiver itself.
