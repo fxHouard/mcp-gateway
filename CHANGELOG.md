@@ -11,6 +11,23 @@ added by the pull request that makes the change. `tools/changelog show`
 prints them as the next release's section; a release writes them here.
 The sections below are released and stay as they are.
 
+## v2.3.1 — 2026-12-16
+
+One fix for SLES 15 SP7 with AppArmor: gateway-admin's
+`explain_decision`, which failed for every call there, works. Nothing
+changes on a host with SELinux (SLES 16, Leap 16).
+
+Upgrading from 2.3.0 needs no changes to the configuration. The update
+reloads the profile `mcp-server-admin`; gateway-admin's next instance
+runs OPA in it.
+
+### Fixed
+
+- SLES 15 SP7: gateway-admin's `explain_decision` failed for every call
+  ("evaluating the policy: fork/exec /usr/bin/opa: permission denied"):
+  its AppArmor profile `mcp-server-admin` did not let it run OPA, which
+  evaluates the policy files. It does now (#582).
+
 ## v2.3.0 — 2026-12-15
 
 A server can now speak for itself before an approval: a tool's
