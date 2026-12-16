@@ -15,6 +15,7 @@ import (
 	"github.com/sdrahn/mcp-gateway/internal/broker"
 	"github.com/sdrahn/mcp-gateway/internal/pep"
 	"github.com/sdrahn/mcp-gateway/internal/principal"
+	"github.com/sdrahn/mcp-gateway/internal/proposal"
 )
 
 var secret = []byte("0123456789abcdef0123456789abcdef")
@@ -220,6 +221,41 @@ func TestPosts(t *testing.T) {
 	case r := <-chatGot:
 		t.Errorf("chat got %s", r.body)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestPostsAccounts(t *testing.T) {
+	chat, chatGot := receiver(t, 0)
+	b := &fakeBroker{ch: make(chan broker.Event, 10)}
+	h := &Hooks{Hooks: []Hook{{Name: "chat", URL: chat.URL, Secret: secret}}, Broker: b, Gateway: "gw", Client: chat.Client()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go h.Run(ctx)
+
+	ev := pending("a-1", "fs")
+	ev.Pending.Preview = proposal.NewPreview("write_file_preview", "writes 12 bytes to /etc/motd")
+	ev.Pending.Proposal = &proposal.Proposal{Summary: "Set the message of the day.", ClientSupplied: true}
+	b.ch <- ev
+	r := next(t, chatGot)
+	var got Event
+	if err := json.Unmarshal(r.body, &got); err != nil {
+		t.Fatal(err)
+	}
+	// Both accounts, without include_args; the arguments stay out.
+	if got.Call.Preview == nil || got.Call.Preview.Tool != "write_file_preview" || got.Call.Preview.Text != "writes 12 bytes to /etc/motd" {
+		t.Errorf("preview %s", r.body)
+	}
+	if got.Call.Proposal == nil || got.Call.Proposal.Summary != "Set the message of the day." || !strings.Contains(string(r.body), `"client_supplied":true`) {
+		t.Errorf("proposal %s", r.body)
+	}
+	if got.Call.Args != nil {
+		t.Errorf("arguments posted without include_args: %s", r.body)
+	}
+
+	// Without accounts, the post has no such keys.
+	b.ch <- pending("a-2", "fs")
+	if r = next(t, chatGot); strings.Contains(string(r.body), `"preview"`) || strings.Contains(string(r.body), `"proposal"`) {
+		t.Errorf("empty accounts posted: %s", r.body)
 	}
 }
 
