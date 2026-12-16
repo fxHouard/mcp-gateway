@@ -11,6 +11,48 @@ added by the pull request that makes the change. `tools/changelog show`
 prints them as the next release's section; a release writes them here.
 The sections below are released and stay as they are.
 
+## v2.3.0 — 2026-12-15
+
+A server can now speak for itself before an approval: a tool's
+**preview** (#511, #512). Before the gateway asks anyone to approve a
+call, it calls the preview the server's definition names for that tool,
+with the call's arguments. An error result refuses the call with its
+text, so nobody is asked about a call that cannot succeed. Any other
+result goes with the approval as the server's account of the call,
+beside the agent's own (user guide, chapter 7, "The server's account of
+a call: previews").
+
+2.3.0 includes the fixes of 2.2.1, 2.2.2 and 2.2.3.
+
+Upgrading from 2.2.x needs no changes to the configuration. A server
+definition that still uses `selinux_type` keeps working, with the same
+warning as in 2.2. Its removal moves to 2.4: use
+`confinement.selinux`.
+
+### Added
+
+- A server's preview of a call before its approval (#511, #512). A
+  definition's `approval_preview` names, for a tool, another tool of the
+  same server that changes nothing. Before the call's approval is asked
+  for, the gateway calls it with the call's arguments. An error result
+  refuses the call with its text and asks no one, so approvers are not
+  asked about calls that cannot succeed. Any other result is shown with
+  the approval as the server's account: on the approval page, in
+  Cockpit, `approvals show`, the mail, the notification and the control
+  API's `preview`. The preview is a call of the principal's: policy must
+  allow it outright, its obligations apply, and it is audited with
+  `preview_of`. One that cannot be made leaves the approval as before.
+  With `server_approval_previews: true` the server names its previews
+  itself, in its tools' `_meta`
+  (`io.github.sdrahn.mcp-gateway/approvalPreview`). The doctor warns
+  about a preview the server does not mark read-only.
+
+### Deprecated
+
+- `selinux_type` in server definitions: still read as
+  `confinement.selinux`, with a warning, and goes in 2.4. 2.2.0 said it
+  would go in 2.3. A definition that sets both is refused (D26).
+
 ## v2.2.3 — 2026-12-15
 
 Two sets of fixes. On SLES 15 SP7, the shipped AppArmor profiles allow
