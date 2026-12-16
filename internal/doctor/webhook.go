@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/sdrahn/mcp-gateway/internal/authn"
 	"github.com/sdrahn/mcp-gateway/internal/config"
 	"github.com/sdrahn/mcp-gateway/internal/webhook"
 )
@@ -41,7 +42,14 @@ func Webhooks(ctx context.Context, gw *config.Gateway, client *http.Client, root
 			r.Status, r.Summary = Fail, fmt.Sprintf("secret_file: %s holds %d characters, fewer than %d", w.SecretFile, len(secret), config.MinWebhookSecret)
 			r.Details = []string{"the gateway does not start with it; make one with: openssl rand -hex 32"}
 		default:
-			if err := hooks.Ping(ctx, &webhook.Hook{Name: w.Name, URL: w.URL, Secret: []byte(secret)}); err != nil {
+			hook := &webhook.Hook{Name: w.Name, URL: w.URL, Secret: []byte(secret)}
+			if w.CAFile != "" {
+				if hook.Client, err = authn.WithCA(client, w.CAFile); err != nil {
+					r.Status, r.Summary, r.Details = Fail, err.Error(), []string{"the gateway does not start without it"}
+					break
+				}
+			}
+			if err := hooks.Ping(ctx, hook); err != nil {
 				r.Status, r.Summary = Fail, "the receiver does not take a signed post: "+err.Error()
 				r.Details = []string{"approvals are posted to " + w.URL + "; under SELinux the gateway reaches HTTP ports only (80, 443, 8080, 8443, …)"}
 			} else if gw.HTTP.Listen == "" || gw.PageOrigin() == "" {

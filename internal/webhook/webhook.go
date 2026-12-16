@@ -66,6 +66,10 @@ type Hook struct {
 	// the posts to those servers' approvals.
 	IncludeArgs bool
 	Servers     []string
+	// Client, if set, posts to this receiver in place of the hooks'
+	// (a webhook with a CA of its own, ca_file). Redirects are not
+	// followed either way.
+	Client *http.Client
 	// LocalAccounts lets callbacks name local accounts ("user:<name>"),
 	// which the approver rules then treat as that account (never root);
 	// without it a callback names remote approvers only.
@@ -186,16 +190,22 @@ func (h *Hooks) defaults() {
 	if h.Client == nil {
 		h.Client = &http.Client{Timeout: postTimeout}
 	}
-	if h.Client.CheckRedirect == nil {
-		// A redirect would take the post, its signature and with
-		// include_args the arguments elsewhere, perhaps without TLS.
-		c := *h.Client
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		h.Client = &c
-	}
+	h.Client = noRedirects(h.Client)
 	if h.lookupUser == nil {
 		h.lookupUser = localApprover
 	}
+}
+
+// noRedirects is c, or a copy of it that does not follow redirects: a
+// redirect would take the post, its signature and with include_args
+// the arguments elsewhere, perhaps without TLS.
+func noRedirects(c *http.Client) *http.Client {
+	if c.CheckRedirect != nil {
+		return c
+	}
+	cp := *c
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &cp
 }
 
 // Event is a post's body.
@@ -349,7 +359,11 @@ func (h *Hooks) sendOnce(ctx context.Context, hk *Hook, kind string, body []byte
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(EventHeader, kind)
 	req.Header.Set(SignatureHeader, Sign(hk.Secret, body, h.now()))
-	resp, err := h.Client.Do(req)
+	client := h.Client
+	if hk.Client != nil {
+		client = noRedirects(hk.Client)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

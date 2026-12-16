@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -84,6 +85,20 @@ func TestWebhooks(t *testing.T) {
 	if rs := Webhooks(context.Background(), &config.Gateway{Approvals: config.Approvals{Webhooks: []config.Webhook{exposed}}}, srv.Client(), false); rs[0].Status != Fail {
 		t.Errorf("exposed, not root: %+v", rs[0])
 	}
+	// ca_file: the receiver's CA, for a client that does not trust it otherwise.
+	ca := write("ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})))
+	gw.Approvals.Webhooks = []config.Webhook{
+		{Name: "private", URL: srv.URL, SecretFile: write("private", secret), CAFile: ca},
+		{Name: "untrusted", URL: srv.URL, SecretFile: write("untrusted", secret)},
+		{Name: "noca", URL: srv.URL, SecretFile: write("noca", secret), CAFile: filepath.Join(dir, "none.pem")},
+	}
+	rs = Webhooks(context.Background(), gw, &http.Client{}, true)
+	if len(rs) != 3 || rs[0].Status != Warn || rs[1].Status != Fail || !strings.Contains(rs[1].Summary, "does not take a signed post") ||
+		rs[2].Status != Fail || !strings.Contains(rs[2].Summary, "ca_file") {
+		t.Errorf("ca_file: %+v", rs)
+	}
+	gw.Approvals.Webhooks = gw.Approvals.Webhooks[:1]
+
 	// Not root: the secret is not readable.
 	if rs := Webhooks(context.Background(), gw, srv.Client(), false); rs[0].Status != Skip || !strings.Contains(rs[0].Summary, "needs root") {
 		t.Errorf("not root: %+v", rs[0])
