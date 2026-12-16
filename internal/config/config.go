@@ -326,6 +326,10 @@ type Webhook struct {
 	// LocalAccounts lets callbacks name local accounts (user:<name>);
 	// off, they name remote approvers only (remote-user:<subject>).
 	LocalAccounts bool `yaml:"local_accounts"`
+	// CAFile holds CA certificates (PEM) the receiver's certificate may
+	// chain to besides the system's: a receiver whose certificate a
+	// private CA signed. Read at start.
+	CAFile string `yaml:"ca_file"`
 }
 
 // ExposedSecret reports how a secret file (approvals.page's client
@@ -1181,6 +1185,14 @@ func (g *Gateway) Validate() error {
 		}
 		if !filepath.IsAbs(w.SecretFile) {
 			return fmt.Errorf("%s.secret_file: must be an absolute path, got %q", key, w.SecretFile)
+		}
+		if w.CAFile != "" {
+			if !filepath.IsAbs(w.CAFile) {
+				return fmt.Errorf("%s.ca_file: must be an absolute path, got %q", key, w.CAFile)
+			}
+			if !strings.HasPrefix(w.URL, "https://") {
+				return fmt.Errorf("%s.ca_file: only for an https:// url", key)
+			}
 		}
 		for _, srv := range w.Servers {
 			if strings.TrimSpace(srv) == "" {
