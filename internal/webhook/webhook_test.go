@@ -224,10 +224,15 @@ func TestPosts(t *testing.T) {
 	}
 }
 
+// The server's and the agent's accounts of a call can carry what its
+// arguments do: they are posted with include_args only, as the
+// arguments are.
 func TestPostsAccounts(t *testing.T) {
 	chat, chatGot := receiver(t, 0)
+	audit, auditGot := receiver(t, 0)
 	b := &fakeBroker{ch: make(chan broker.Event, 10)}
-	h := &Hooks{Hooks: []Hook{{Name: "chat", URL: chat.URL, Secret: secret}}, Broker: b, Gateway: "gw", Client: chat.Client()}
+	h := &Hooks{Hooks: []Hook{{Name: "chat", URL: chat.URL, Secret: secret}, {Name: "audit", URL: audit.URL, Secret: secret, IncludeArgs: true}},
+		Broker: b, Gateway: "gw", Client: chat.Client()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go h.Run(ctx)
@@ -236,25 +241,30 @@ func TestPostsAccounts(t *testing.T) {
 	ev.Pending.Preview = proposal.NewPreview("write_file_preview", "writes 12 bytes to /etc/motd")
 	ev.Pending.Proposal = &proposal.Proposal{Summary: "Set the message of the day.", ClientSupplied: true}
 	b.ch <- ev
+
+	// Without include_args: neither account, nor the arguments.
 	r := next(t, chatGot)
+	if strings.Contains(string(r.body), `"preview"`) || strings.Contains(string(r.body), `"proposal"`) || strings.Contains(string(r.body), `"args"`) {
+		t.Errorf("accounts or arguments posted without include_args: %s", r.body)
+	}
+
+	// With include_args: both accounts, the agent's marked client_supplied.
+	r = next(t, auditGot)
 	var got Event
 	if err := json.Unmarshal(r.body, &got); err != nil {
 		t.Fatal(err)
 	}
-	// Both accounts, without include_args; the arguments stay out.
 	if got.Call.Preview == nil || got.Call.Preview.Tool != "write_file_preview" || got.Call.Preview.Text != "writes 12 bytes to /etc/motd" {
 		t.Errorf("preview %s", r.body)
 	}
 	if got.Call.Proposal == nil || got.Call.Proposal.Summary != "Set the message of the day." || !strings.Contains(string(r.body), `"client_supplied":true`) {
 		t.Errorf("proposal %s", r.body)
 	}
-	if got.Call.Args != nil {
-		t.Errorf("arguments posted without include_args: %s", r.body)
-	}
 
-	// Without accounts, the post has no such keys.
+	// An approval without accounts: no such keys, even with include_args.
 	b.ch <- pending("a-2", "fs")
-	if r = next(t, chatGot); strings.Contains(string(r.body), `"preview"`) || strings.Contains(string(r.body), `"proposal"`) {
+	next(t, chatGot)
+	if r = next(t, auditGot); strings.Contains(string(r.body), `"preview"`) || strings.Contains(string(r.body), `"proposal"`) {
 		t.Errorf("empty accounts posted: %s", r.body)
 	}
 }
