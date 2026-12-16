@@ -471,9 +471,9 @@ separate check.
 
 ## Approver rules
 
-`approvers` maps a server name, or `default`, to a list of rules; the
-first key that exists applies (`<server>`, else `default`, else
-`["self"]`):
+`approvers` maps a server name, `<server>/<tool>`, or `default`, to a
+list of rules; the first key that exists applies (`<server>/<tool>`,
+else `<server>`, else `default`, else `["self"]`):
 
 | Rule | Who |
 |---|---|
@@ -516,6 +516,21 @@ approvers:
 
 (Keys are server names, not globs: `prod-*` above would only match a
 server literally named so. List servers individually.)
+
+A key `<server>/<tool>` names who may decide on that tool's requests,
+in place of the server's rules: one tool of a server can need someone
+else's decision than the others. It is a tool's (or a prompt's, a
+resource's) name, not a glob, and it applies to deciding and to
+approval e-mail only. Grants, instances, tasks, sessions and sign-ins
+follow the server's rules: who may see and revoke a grant of that
+tool is who may for the server.
+
+```yaml
+approvers:
+  default: [self, 'role:admin']
+  env: ['remote-group:developers', 'remote-group:operations']
+  env/reset: ['remote-group:operations']   # only operations decide on env's reset
+```
 
 For high-risk servers, leave out `self`: then neither the requesting
 user nor their agent can approve the agent's calls.
