@@ -34,6 +34,7 @@ import (
 
 	"github.com/sdrahn/mcp-gateway/internal/broker"
 	"github.com/sdrahn/mcp-gateway/internal/pep"
+	"github.com/sdrahn/mcp-gateway/internal/proposal"
 )
 
 // SignatureHeader carries a request's signature; EventHeader the kind of
@@ -223,6 +224,11 @@ type Call struct {
 	Expires   time.Time      `json:"expires"`
 	Waiting   bool           `json:"waiting"`
 	Args      map[string]any `json:"args,omitempty"` // with include_args only
+	// Preview is the server's account of the call (approval_preview) and
+	// Proposal the agent's, marked client_supplied: as the approval page
+	// and the e-mail show them.
+	Preview  *proposal.Preview  `json:"preview,omitempty"`
+	Proposal *proposal.Proposal `json:"proposal,omitempty"`
 }
 
 // Run posts the broker's approval events until ctx ends: each new
@@ -282,7 +288,7 @@ func (h *Hooks) pendingEvent(hk *Hook, ev broker.Event) Event {
 	p := ev.Pending
 	c := &Call{Server: p.Server, Tool: p.Name, Action: p.Action, Principal: p.Principal.Sub, Issuer: p.Principal.Issuer,
 		Client: strings.TrimSpace(p.Principal.Client.Name + " " + p.Principal.Client.Version), Scopes: p.Scopes,
-		Created: p.Created, Expires: p.Expires, Waiting: p.Waiting}
+		Created: p.Created, Expires: p.Expires, Waiting: p.Waiting, Preview: p.Preview, Proposal: p.Proposal}
 	if hk.IncludeArgs {
 		c.Args = p.Args
 	}
