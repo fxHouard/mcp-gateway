@@ -520,10 +520,17 @@ server literally named so. List servers individually.)
 A key `<server>/<tool>` names who may decide on that tool's requests,
 in place of the server's rules: one tool of a server can need someone
 else's decision than the others. It is a tool's (or a prompt's, a
-resource's) name, not a glob, and it applies to deciding and to
-approval e-mail only. Grants, instances, tasks, sessions and sign-ins
-follow the server's rules: who may see and revoke a grant of that
-tool is who may for the server.
+resource's) name, not a glob, and it applies to deciding (an approval,
+and the verdict on a review of that tool's calls) and to approval
+e-mail only. A key that names a tool the server does not offer, a typo
+such as `env/rest`, never applies: that tool's requests follow the
+server's rules, so `mcp-gateway-admin doctor` warns about it.
+
+Grants, instances, tasks, sessions and sign-ins follow the server's
+rules: who may see and revoke a grant of that tool is who may for the
+server. A per-tool approver who is not also in the server's rules can
+approve a request and its grant, but not see or revoke that grant
+afterwards; list them in both, as operations are below.
 
 ```yaml
 approvers:
