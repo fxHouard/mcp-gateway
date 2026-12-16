@@ -64,6 +64,7 @@ roles:
       - {server: exec, tool: os_release}
       - {server: exec, tool: who}
       - {server: gateway-admin, tool: doctor}
+      - {server: gateway-admin, tool: explain_decision}
 bindings:
   users:
     alice: [tester]
@@ -185,17 +186,20 @@ cat /tmp/who.out >&2
 {
 	req '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"sle15-test","version":"1"}}}' \
 		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"doctor","arguments":{}}}'
+		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"doctor","arguments":{}}}' \
+		'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explain_decision","arguments":{"user":"alice","server":"exec","name":"who"}}}'
 	sleep 30
 } | runuser -u alice -- mcp-connect --server gateway-admin >/tmp/admin.out 2>&1 &
 client=$!
 check "gateway-admin's doctor answers" eventually 40 grep -q '"id":2' /tmp/admin.out
 check "and reads the configuration" \
 	bash -c 'grep "\"id\":2" /tmp/admin.out | grep -q "configuration" && ! grep "\"id\":2" /tmp/admin.out | grep -q "configuration: open .*permission denied"'
+check "its explain_decision runs OPA on the policy files" eventually 40 \
+	bash -c 'grep "\"id\":3" /tmp/admin.out | grep -q "allow" && ! grep "\"id\":3" /tmp/admin.out | grep -q "permission denied"'
 check "the kernel refused gateway-admin nothing under /etc/mcp-gateway" \
 	bash -c '! dmesg | grep "apparmor=\"DENIED\"" | grep "profile=\"mcp-server-admin\"" | grep -q "name=\"/etc/mcp-gateway/[^c]"'
 wait "$client"
-grep '"id":2' /tmp/admin.out | cut -c1-2000 >&2
+grep -E '"id":(2|3)' /tmp/admin.out | cut -c1-2000 >&2
 # -learn runs a shell command once in a temporary profile in complain
 # mode. (What it learns depends on the audit records reaching the
 # journal, see profile below.)
